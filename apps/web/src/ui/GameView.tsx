@@ -13,7 +13,7 @@ import { HudLayer } from './Hud'
 import { LoadoutEditor } from './Loadout'
 import { Invite } from './Phones'
 import { SettingsPanel } from './Settings'
-import { TouchControls } from './Touch'
+import { TouchControls, TouchEditor, TouchTop } from './Touch'
 
 export const GameView = () => {
   const session = useStore(app, (a) => a.session), outcome = useStore(app, (a) => a.outcome)
@@ -22,7 +22,7 @@ export const GameView = () => {
   const game = useRef<Game | null>(null)
   const [input, setInput] = useState<Input | null>(null)
   const [load, setLoad] = useState<{ f: number; what: string } | null>({ f: 0, what: 'Loading models' })
-  const [menu, setMenu] = useState<'none' | 'pause' | 'loadout' | 'settings' | 'invite'>('none')
+  const [menu, setMenu] = useState<'none' | 'pause' | 'loadout' | 'settings' | 'controls' | 'invite'>('none')
   const open = useCallback(() => setMenu((m) => (m === 'none' ? 'pause' : m)), [])
 
   useEffect(() => {
@@ -67,13 +67,14 @@ export const GameView = () => {
       <canvas ref={canvas} />
       {load ? <div className="loading"><b>{MAP_INFO[session.settings.map].name}</b><span>{MODE_INFO[session.settings.mode].name}</span><i style={{ '--f': `${load.f * 100}%` } as React.CSSProperties} /><small>{load.what}</small></div> : <HudLayer />}
       {!load && input && isTouch && !busy && <TouchControls input={input} />}
-      {!load && isTouch && !busy && <div className="touch-top"><button type="button" onPointerDown={() => hud.set({ scores: true })} onPointerUp={() => hud.set({ scores: false })} aria-label="Scores">Scores</button><button type="button" onClick={open}>Menu</button></div>}
+      {!load && input && isTouch && !busy && <TouchTop input={input} scores={!training} onMenu={open} />}
       {!outcome && menu === 'pause' && (
         <div className="overlay pause">
           <h1>{session.kind === 'local' ? 'Paused' : 'Menu'}</h1>
           {session.kind === 'net' && <p className="note">The match goes on while this is open.</p>}
           <Button kind="main" onClick={resume}>Continue</Button>
           <Button onClick={() => setMenu('loadout')}>Loadout</Button>
+          {isTouch && <Button onClick={() => setMenu('controls')}>Edit controls</Button>}
           <Button onClick={() => setMenu('settings')}>Settings</Button>
           {phone && <Button onClick={() => setMenu('invite')}>Add players</Button>}
           {training && <Button onClick={() => { game.current?.resetRange(); resume() }}>Reset range score</Button>}
@@ -84,6 +85,7 @@ export const GameView = () => {
         <div className="overlay sheet"><header><button type="button" className="back" onClick={() => { audio.ui('ui_click', 0.5); setMenu('pause') }}>Back</button><h1>{menu === 'loadout' ? 'Loadout' : 'Settings'}</h1>{menu === 'loadout' && !training && <p className="note">Changes apply when you next spawn.</p>}</header>
           <div className="page-body">{menu === 'loadout' ? <LoadoutEditor onChange={(l) => session.setLoadout(l)} /> : <SettingsPanel inGame />}</div></div>
       )}
+      {!outcome && menu === 'controls' && <TouchEditor live onDone={resume} />}
       {!outcome && menu === 'invite' && phone && <Invite host={phone} onClose={() => setMenu('pause')} />}
       {outcome && <Results />}
     </div>

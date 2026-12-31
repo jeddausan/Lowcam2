@@ -11,6 +11,8 @@ export class Input {
   /** False while a menu is open; everything is released. */
   enabled = false
   scores = false
+  /** Opened by touch; stays until it is tapped again. */
+  scoresOpen = false
   usingTouch = false
   onPause: (() => void) | null = null
   onLockLost: (() => void) | null = null
@@ -85,7 +87,7 @@ export class Input {
   proneToggle() { this.prone = !this.prone; this.crouch = false }
   get stance() { return this.prone ? 2 : this.crouch ? 1 : 0 }
   get aiming() { return this.aimOn }
-  release() { this.keys.clear(); this.mouse.clear(); this.touch.held.clear(); this.touch.mx = this.touch.mz = 0; this.scores = false; this.pulses = 0; this.aimOn = false }
+  release() { this.keys.clear(); this.mouse.clear(); this.touch.held.clear(); this.touch.mx = this.touch.mz = 0; this.scores = this.scoresOpen = false; this.pulses = 0; this.aimOn = false }
   resetStance() { this.crouch = this.prone = this.aimOn = false; this.slot = 0 }
 
   private pollPad(dt: number) {
