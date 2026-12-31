@@ -7,3 +7,4 @@ playwright-report/
 __pycache__/
 .venv/
 *.blend1
+.viewtmp/
