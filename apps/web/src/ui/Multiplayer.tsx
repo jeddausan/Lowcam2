@@ -8,8 +8,11 @@ import { app, hostMatch, joinByCode, joinMatch, leaveLobby } from './app'
 import { Button, Page } from './controls'
 import { MatchForm } from './Setup'
 
+const local = () => /^(localhost|127\.|\[::1\])/.test(location.host)
+/** True when the host computer has no network address, so nobody else can reach it. */
+const alone = (h: HostInfo | null) => local() && !h?.addresses.length
 /** The address other devices should open. */
-const shareBase = (h: HostInfo | null) => (/^(localhost|127\.|\[::1\])/.test(location.host) && h?.addresses[0] ? `http://${h.addresses[0]}:${h.port}/` : new URL('.', location.href.split('?')[0]).href)
+const shareBase = (h: HostInfo | null) => (local() && h?.addresses[0] ? `http://${h.addresses[0]}:${h.port}/` : new URL('.', location.href.split('?')[0]).href)
 
 export const NameField = () => {
   const name = useStore(profile, (p) => p.name)
@@ -54,7 +57,7 @@ export const Multiplayer = () => {
             <label className="field"><span>Match code</span><input className="code" value={code} maxLength={4} placeholder="ABCD" autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} /></label>
             <button type="submit" className={`btn ${link ? 'main' : 'plain'}`} disabled={code.length !== 4}>Join with code</button>
           </form>
-          <p className="note">Others on this Wi-Fi open<br /><b>{shareBase(host)}</b></p>
+          {alone(host) ? <p className="note">This computer is not connected to a network, so other devices cannot join yet.</p> : <p className="note">Others on this Wi-Fi open<br /><b>{shareBase(host)}</b></p>}
         </div>
         <div className="mp-list">
           <h2>Open matches</h2>
@@ -111,8 +114,8 @@ const LobbyRoom = () => {
           {l.settings.bots > 0 && <p className="note">Up to {l.settings.bots} bots fill the free places.</p>}
         </div>
         <div className="invite">
-          {qr && <img src={qr} alt={`QR code for ${url}`} width={160} height={160} />}
-          <div><span>Match code</span><strong>{l.code}</strong><small>{url}</small></div>
+          {qr && !alone(host) && <img src={qr} alt={`QR code for ${url}`} width={160} height={160} />}
+          <div><span>Match code</span><strong>{l.code}</strong><small>{alone(host) ? 'This computer is not connected to a network, so only this computer can join.' : url}</small></div>
         </div>
         <MatchForm online value={l.settings} locked={!isHost} max={host?.maxPlayers ?? 8} onChange={(s) => room.configure(s)} />
       </div>

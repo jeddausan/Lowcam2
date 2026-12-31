@@ -11,6 +11,7 @@ test('two browsers meet in a lobby and play the same match', async ({ page, brow
   for (let i = 0; i < 12 && await page.getByRole('button', { name: 'Bots: less' }).isEnabled(); i++) await page.getByRole('button', { name: 'Bots: less' }).click()
   await page.getByRole('button', { name: 'Open lobby' }).click()
   await expect(page.locator('.invite img')).toBeVisible()
+  await expect(page.locator('.invite small')).toContainText('http://192.168.7.7:2577/?join=')
   const code = (await page.locator('.invite strong').textContent())!
 
   // Joins through the invite link, exactly like scanning the QR code

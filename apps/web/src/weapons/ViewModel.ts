@@ -83,7 +83,7 @@ export class ViewModel {
     for (const side of [1, -1] as const) {
       const hand = nodeOf(models.weapons, 'fp_hand').clone(), fore = nodeOf(models.weapons, 'fp_forearm').clone()
       for (const o of [hand, fore]) { o.position.set(0, 0, 0); this.free.push(mats.dress(o, probe)) }
-      if (uniform != null) fore.traverse((o) => { const m = o as Mesh; if (m.isMesh && (m.userData.spec as string).startsWith('cloth:4d5346')) { const k = (m.material as unknown as { clone(): { color: Color } }).clone(); k.color.set(uniform).multiplyScalar(1.7); m.material = mats.get('cloth:' + uniform.toString(16).padStart(6, '0'), 'probe', probe) } })
+      if (uniform != null) fore.traverse((o) => { const m = o as Mesh; if (m.isMesh && (m.userData.spec as string).startsWith('cloth:4d5346')) m.material = mats.get('cloth:' + uniform.toString(16).padStart(6, '0'), 'probe', probe) })
       if (side < 0) hand.scale.x = -1
       const wrap = new Group()
       wrap.add(hand)

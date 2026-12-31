@@ -13,11 +13,11 @@ import type { Input } from '../input/Input'
 import { NetRoom, type Session } from '../networking/session'
 import { MaterialLib, switchedLights, type Probe } from '../rendering/materials'
 import { Renderer } from '../rendering/Renderer'
-import { settings, UNIFORMS } from '../settings/settings'
+import { profile, settings, UNIFORMS } from '../settings/settings'
 import { ViewModel } from '../weapons/ViewModel'
 import { hud, initialHud, live, markers, type FeedRow, type Marker } from './hud'
 
-interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; uniform: number }
+interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; uniform: number; reloading: boolean }
 export interface GameHooks { result: (r: MatchResult, nid: number) => void; fatal: (msg: string) => void }
 
 const weaponName = (w: number) => (w === WPN_GRENADE ? 'Grenade' : w === WPN_BOMB ? 'Charge' : w === WPN_FALL ? 'Fall' : (WEAPONS[WEAPON_IDS[w]!]?.name ?? ''))
@@ -110,7 +110,7 @@ export class Game {
         light: (p) => { world.baker.probe(p, col, switchedLights.value); if (r.sun.intensity) col.addScalar(world.baker.sunlit(p) ? r.sun.intensity * 0.35 : 0); return col },
         casing: (p) => audio.play('casing', { at: p, bus: 'weapons', gain: 0.35, vary: 0.15 }),
       }, (o) => { mats.dress(o, fxProbe) })
-      const vm = new ViewModel(r.view, models, mats, viewProbe, null)
+      const vm = new ViewModel(r.view, models, mats, viewProbe, UNIFORMS[profile.value.loadout.uniform]?.c ?? null)
       vm.setWeapon('mr7', [], 0)
       progress(0.85, 'Loading materials')
       await mats.ready()
@@ -175,7 +175,7 @@ export class Game {
       if (!r) {
         const info = this.roster.get(row[0]!)
         const op = new Operator(this.models, this.mats, this.uniformOf(row[0]!))
-        r = { op, buf: [], step: 0, probeAt: 0, seen: 0, row: null, name: info?.[1] ?? '', hp: 100, uniform: this.uniformOf(row[0]!) }
+        r = { op, buf: [], step: 0, probeAt: 0, seen: 0, row: null, name: info?.[1] ?? '', hp: 100, uniform: this.uniformOf(row[0]!), reloading: false }
         this.remotes.set(row[0]!, r)
         this.r.scene.add(op.root)
       }
@@ -554,8 +554,8 @@ export class Game {
         r.step += (sp * dt) / (sp > 5 ? 1.57 : 1.34)
         if (Math.floor(r.step) !== before) this.footstep({ x: row[1]!, y: row[2]!, z: row[3]! }, sp > 5 ? 1.2 : sp > 3.4 ? 0.85 : 0.22, false)
       }
-      if (row[13] === Act.RELOAD && far < 14 && (r.op as unknown as { rl?: boolean }).rl !== true) audio.play('mag_out', { at: r.op.muzzle, bus: 'weapons', gain: 0.5, delay: 0.4 });
-      (r.op as unknown as { rl?: boolean }).rl = row[13] === Act.RELOAD
+      if (row[13] === Act.RELOAD && far < 14 && !r.reloading) audio.play('mag_out', { at: r.op.muzzle, bus: 'weapons', gain: 0.5, delay: 0.4 });
+      r.reloading = row[13] === Act.RELOAD
     }
   }
 

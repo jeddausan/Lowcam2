@@ -12,5 +12,5 @@ export default defineConfig({
     { name: 'desktop', testIgnore: /mobile/, use: { viewport: { width: 800, height: 450 } } },
     { name: 'mobile', testMatch: /mobile/, use: { ...devices['Pixel 7 landscape'], deviceScaleFactor: 1 } },
   ],
-  webServer: { command: 'npm start', url: `http://localhost:${port}/api/host`, env: { PORT: String(port) }, reuseExistingServer: false, timeout: 20_000 },
+  webServer: { command: 'npm start', url: `http://localhost:${port}/api/host`, env: { PORT: String(port), LAN_ADDRESS: '192.168.7.7' }, reuseExistingServer: false, timeout: 20_000 },
 })

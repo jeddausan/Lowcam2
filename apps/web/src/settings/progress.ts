@@ -22,7 +22,7 @@ export const applyResult = (res: MatchResult, nid: number): Reward | null => {
   const [, , team, kills, deaths, assists, accuracy, score, headshots, damage] = raw
   const row: Row = { kills, deaths, assists, accuracy, score, headshots, damage }
   const won = res.winner === -1 ? null : res.winner === team
-  const xp = Math.max(0, Math.round(score)) + (won ? 250 : won === null ? 120 : 60) + Math.min(200, Math.round(res.seconds / 3))
+  const xp = Math.max(0, Math.round(score)) + Math.round((won ? 250 : won === null ? 120 : 60) * Math.min(1, res.seconds / 120)) + Math.min(200, Math.round(res.seconds / 3))
   const from = levelOf(profile.value.xp), unlocked: string[] = []
   profile.update((p) => {
     const s = p.stats

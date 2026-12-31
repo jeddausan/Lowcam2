@@ -82,7 +82,6 @@ export class Operator {
   }
   revive() { this.dead = false; this.hold.visible = true; for (const c of ['death_back', 'death_front']) this.act.get(c)!.setEffectiveWeight(0) }
   private deathClip = 'death_back'
-  private deathH = 1.78
 
   update(s: OperatorState, dt: number) {
     this.setWeapon(WEAPON_IDS[s.weapon] ?? 'mr7', ATTACH_IDS.filter((_, i) => s.attach & (1 << i)), s.skin)
@@ -120,7 +119,7 @@ export class Operator {
     }
     this.mixer.update(dt)
     this.body.rotation.y = s.yaw + (this.dead ? 0 : this.lower)
-    if (this.dead) { this.root.position.y += 0; void this.deathH; this.hold.visible = this.deadFor < 0.12; this.root.updateMatrixWorld(true); return }
+    if (this.dead) { this.hold.visible = this.deadFor < 0.12; this.root.updateMatrixWorld(true); return }
 
     // Upper body: undo the leg turn, follow the aim, lean and flinch
     this.kick = Math.max(0, this.kick - dt * 9)

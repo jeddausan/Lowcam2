@@ -1,4 +1,5 @@
 import { networkInterfaces } from 'node:os'
+import { config } from '../networking/config'
 
 /** Loopback, RFC 1918, link-local, CGNAT-free private ranges, IPv6 ULA/link-local. */
 export const isLanAddress = (raw: string | undefined): boolean => {
@@ -14,6 +15,8 @@ export const isLanAddress = (raw: string | undefined): boolean => {
 
 /** IPv4 addresses under which other devices on the network reach this computer, most likely first. */
 export const lanAddresses = (): string[] => {
+  // Inside a container only the outside knows the address of the computer.
+  if (config.LAN_ADDRESS) return [config.LAN_ADDRESS]
   const virtual = /docker|veth|br-|vmnet|vbox|virtual|wsl|hyper-v|tailscale|zt|utun/i
   const out: { ip: string; rank: number }[] = []
   for (const [name, list] of Object.entries(networkInterfaces())) for (const i of list ?? []) {

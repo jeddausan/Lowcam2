@@ -1,1 +1,53 @@
-# Lowcam2
+# LOWCAM
+
+A tactical first-person shooter seen through a body-worn camera. It runs in the browser on computers and
+phones, and it is played **with people on the same Wi-Fi** or against bots.
+
+![Industrial Complex](docs/media/industrial.webp)
+![Forest Outpost](docs/media/forest.webp)
+
+## Play
+
+You need [Node.js](https://nodejs.org) 20.19 or newer on **one** computer.
+
+```sh
+npm install
+npm run host
+```
+
+It prints two addresses:
+
+```
+On this computer:   http://localhost:2567
+On the same Wi-Fi:  http://192.168.1.20:2567
+```
+
+Open the second one on every other device, or open **Multiplayer → New match** and let them scan the QR code.
+Nothing has to be installed on the phones. If a device cannot connect, see
+[docs/deployment/DEPLOYMENT.md](docs/deployment/DEPLOYMENT.md).
+
+**Controls:** WASD move, mouse look, left fire, right aim, R reload, Shift sprint, C crouch, Z prone, Q/E lean,
+F use, G grenade, T light, 1/2 or wheel switch, Tab scores. Everything can be changed in Settings. Phones get
+touch controls whose buttons can be moved.
+
+## What is in it
+
+- Team Deathmatch, Free For All, Search and Destroy, a shooting range; five maps; up to 12 players with bots
+- Seven weapons with attachments that give something and cost something
+- Host-validated shooting with lag compensation, prediction, reconnection
+- Every model, texture and sound is made by scripts in this repository
+
+[FEATURE_CHECKLIST.md](FEATURE_CHECKLIST.md) lists what is done and what is not.
+
+## Develop
+
+| Command | |
+| --- | --- |
+| `npm run dev` | Client with hot reload (port 5173) and host |
+| `npm run build` / `npm start` | Production build / run it |
+| `npm test` | Unit, integration and server tests |
+| `npm run test:e2e` | Browser tests (build first; `npx playwright install chromium` once) |
+| `npm run test:perf` | Server tick benchmark |
+| `npm run typecheck` / `npm run lint` | Static checks |
+
+Start with [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md).

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type LobbyEntry, type MatchResult, type MatchSettings } from '@lowcam/shared'
+import { DEFAULT_SETTINGS, type LobbyEntry, type MatchResult, type MatchSettings, initPhysics } from '@lowcam/shared'
 import { audio } from '../audio/AudioEngine'
 import { Store } from '../core/store'
 import { LocalSession, NetRoom, type Session } from '../networking/session'
@@ -35,7 +35,6 @@ export const startLocal = async (s: MatchSettings) => {
   void goFullscreen()
   app.set({ busy: 'Setting up', error: '' })
   try {
-    const { initPhysics } = await import('@lowcam/shared')
     await initPhysics()
     const p = profile.value
     launch(await LocalSession.start(s, p.name, p.loadout, levelOf(p.xp)))
