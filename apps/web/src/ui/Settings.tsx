@@ -84,7 +84,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
           <Row label="Host"><output>{location.host || 'This device'}</output></Row>
           <Row label="Ping"><output>{room ? `${link.ping} ms` : '–'}</output></Row>
           <Row label="Late packets" hint="Updates arriving more than 50 ms late"><output>{room ? `${Math.round(link.late * 100)}%` : '–'}</output></Row>
-          <p className="note">Matches stay inside your Wi-Fi, so there are no server regions. A dropped connection is retried for 20 seconds and puts you back in the same place.</p>
+          <p className="note">One player’s device runs the match, so there are no server regions. A host close to everyone gives the best ping. A dropped connection is retried for 20 seconds and puts you back in the same place.</p>
         </>}
       </div>
     </div>

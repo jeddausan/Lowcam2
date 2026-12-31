@@ -11,9 +11,11 @@ phones, and it is played **with people on the same Wi-Fi** or against bots.
 No computer is needed. Open the game's web page on each phone; after the first visit it also starts without internet.
 
 - **Alone:** *Play* or *Training* run completely on the phone.
-- **Together, on the same Wi-Fi or one phone's hotspot:** one phone chooses *Multiplayer → Host on this phone →
-  Open lobby → Add players*. The others scan its code, press *Join*, and show their reply code to the hosting
-  phone's camera. Up to 8 players.
+- **Together, from anywhere:** one player chooses *Multiplayer → Host on this phone → Open lobby* and shares the
+  six-character match code, its QR code or the link. The others enter the code and press *Join*, from any Wi-Fi or
+  mobile data. Up to 8 players.
+- **Together, without internet:** on the same Wi-Fi or one phone's hotspot, *Add without internet* in the lobby and
+  *Join without internet* on the other phone connect the two by scanning a code on each screen.
 
 The page must come over `https`, see [publishing the page](docs/deployment/DEPLOYMENT.md#phones-only).
 The touch layout comes as *2 thumbs* and *4 fingers*, and all fingers work at the same time.

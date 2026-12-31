@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { isCode, newCode, readNote } from '../../apps/web/src/networking/rendezvous'
 import { decodeSignal, encodeSignal, readSdp, writeSdp, type Signal } from '../../apps/web/src/networking/signal'
 
 const s: Signal = { kind: 'answer', ufrag: 'aB+/', pwd: 'x'.repeat(24), fp: 'ab'.repeat(32), hosts: [['192.168.1.20', 50123], ['3f2a4c1e-0000-4000-8000-123456789abc.local', 50124]], to: 'Qr1+' }
@@ -14,6 +15,19 @@ describe('pairing codes', () => {
   it('never offer an address outside the local network', () => {
     const sdp = writeSdp(s).replace('192.168.1.20', '93.184.216.34')
     expect(readSdp(sdp, 'offer').hosts.map((h) => h[0])).toEqual([s.hosts[1]![0]])
+  })
+  it('hold public addresses only when joining with a match code', () => {
+    const p: Signal = { ...s, hosts: [['192.168.1.20', 50123], ['93.184.216.34', 41000, 1], ['2606:2800:220:1::1', 50200]] }
+    expect(decodeSignal(encodeSignal(p))).toBeNull()
+    expect(decodeSignal(encodeSignal(p), true)).toEqual(p)
+    expect(readSdp(writeSdp(p), 'answer', p.to, true)).toEqual(p)
+    for (const h of [['evil.example.com', 5000], ['93.184.216.34\r\na=x', 5000], ['93.184.216.34', 0], ['93.184.216.34', 5000, 2], ['93.184.216.34', 5000, 1, 1]]) expect(decodeSignal(raw([1, s.ufrag, s.pwd, s.fp, [h], s.to]), true)).toBeNull()
+  })
+  it('match codes are readable, and notes from strangers are checked', () => {
+    for (let i = 0; i < 200; i++) expect(isCode(newCode())).toBe(true)
+    const id = '0123456789abcdef'
+    expect(readNote({ t: 'hi', from: id, v: 2, extra: 1 })).toEqual({ t: 'hi', from: id, v: 2 })
+    for (const n of [null, 'hi', {}, { t: 'hi', from: 'x', v: 2 }, { t: 'hi', from: id }, { t: 'offer', to: id }, { t: 'offer', to: id, s: 'x'.repeat(1501) }, { t: 'no', to: id, why: '<b>' }, { t: 'kick', to: id }]) expect(readNote(n)).toBeNull()
   })
   it('refuse anything malformed, public or trying to inject lines', () => {
     const ok = [1, s.ufrag, s.pwd, s.fp, s.hosts, s.to]

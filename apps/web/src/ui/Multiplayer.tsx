@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { BUILD_TEAM_NAMES, MAP_INFO, MODE_INFO, type LobbyEntry, type LobbyState } from '@lowcam/shared'
 import { useStore } from '../core/store'
+import { CODE_LENGTH } from '../networking/rendezvous'
 import { findHost, listMatches, type HostInfo } from '../networking/session'
 import { profile } from '../settings/settings'
 import { app, hostMatch, joinByCode, joinMatch, leaveLobby } from './app'
 import { Button, Page } from './controls'
-import { Invite, PhoneMultiplayer } from './Phones'
+import { Invite, PhoneMultiplayer, Share } from './Phones'
 import { MatchForm } from './Setup'
 
 const local = () => /^(localhost|127\.|\[::1\])/.test(location.host)
@@ -81,9 +82,10 @@ const LobbyRoom = () => {
   useEffect(() => {
     if (!code) return
     void (async () => {
-      const h = await findHost()
+      // Six characters: a match on a phone that others join over the internet. Four: a computer on this Wi-Fi
+      const online = code.length === CODE_LENGTH, h = online ? null : await findHost()
       setHost(h)
-      const u = `${shareBase(h)}?join=${code}`
+      const u = online ? `${location.href.split(/[?#]/)[0]}#c=${code}` : `${shareBase(h)}?join=${code}`
       setUrl(u)
       setQr(await QRCode.toDataURL(u, { margin: 1, width: 320, color: { dark: '#0c0d0d', light: '#e9e6dc' } }))
     })()
@@ -109,10 +111,10 @@ const LobbyRoom = () => {
           {l.settings.bots > 0 && <p className="note">Up to {l.settings.bots} bots fill the free places.</p>}
         </div>
         {code ? <div className="invite">
-          {qr && !alone(host) && <img src={qr} alt={`QR code for ${url}`} width={160} height={160} />}
-          <div><span>Match code</span><strong>{l.code}</strong><small>{alone(host) ? 'This computer is not connected to a network, so only this computer can join.' : url}</small></div>
+          {qr && (code.length === CODE_LENGTH || !alone(host)) && <img src={qr} alt={`QR code for ${url}`} width={160} height={160} />}
+          <div><span>Match code</span><strong>{l.code}</strong>{code.length === CODE_LENGTH ? <><Share text={url} link label="Send link" />{room.phone && <button type="button" className="link" onClick={() => setInviting(true)}>Add without internet</button>}</> : <small>{alone(host) ? 'This computer is not connected to a network, so only this computer can join.' : url}</small>}</div>
         </div> : room.phone ? (
-          <div className="invite phone-invite"><div><span>Same Wi-Fi, no computer</span><Button kind="main" onClick={() => setInviting(true)}>Add players</Button><small>Keep this phone’s screen on. If it leaves the page, the match stops for everyone.</small></div></div>
+          <div className="invite phone-invite"><div><span>No internet: same Wi-Fi only</span><Button kind="main" onClick={() => setInviting(true)}>Add players</Button><small>Keep this phone’s screen on. If it leaves the page, the match stops for everyone.</small></div></div>
         ) : null}
         <MatchForm online value={l.settings} locked={!isHost} max={host?.maxPlayers ?? 8} onChange={(s) => room.configure(s)} />
       </div>

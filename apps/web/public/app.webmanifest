@@ -1,5 +1,5 @@
 {
-  "name": "LOWCAM", "short_name": "LOWCAM", "description": "Bodycam shooter for everyone on the same Wi-Fi.",
+  "name": "LOWCAM", "short_name": "LOWCAM", "description": "Bodycam shooter to play with friends, straight from the browser.",
   "id": "./", "start_url": "./", "scope": "./", "display": "fullscreen", "display_override": ["fullscreen", "standalone"], "orientation": "landscape",
   "background_color": "#0c0d0d", "theme_color": "#0b0c0c", "categories": ["games"],
   "icons": [

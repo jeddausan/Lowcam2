@@ -5,7 +5,7 @@ export const CMD_DT = 1 / CMD_RATE
 export const INTERP_DELAY = 0.1
 export const MAX_REWIND = 0.4
 export const MAX_HP = 100
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 export const Btn = {
   FIRE: 1, AIM: 2, RELOAD: 4, JUMP: 8, CROUCH: 16, PRONE: 32, SPRINT: 64, WALK: 128,

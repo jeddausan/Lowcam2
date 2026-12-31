@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test'
 import { expect, hud, lowQuality, open, playing, test, watch } from './kit'
 
 /** Replaces the camera by a picture that the test chooses, so that the real scanner reads the real QR code. */
@@ -10,14 +10,75 @@ const fakeCamera = (page: Page) => page.addInitScript(() => {
   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.resolve(c.captureStream(10)) } })
 })
 
-test('two phones play without a computer', async ({ page, browser }) => {
-  const guest = await (await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })).newPage()
+/** Stands in for the online meeting place, so that the tests need no internet. */
+const meetingPlace = () => {
+  const rooms = new Map<string, Set<WebSocketRoute>>()
+  return (context: BrowserContext) => context.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+    ws.onMessage((raw) => {
+      const m = JSON.parse(String(raw)) as { topic: string; event: string; ref: string; payload: unknown }, all = rooms.get(m.topic) ?? new Set()
+      rooms.set(m.topic, all)
+      if (m.event === 'phx_join') { all.add(ws); ws.send(JSON.stringify({ topic: m.topic, event: 'phx_reply', ref: m.ref, payload: { status: 'ok', response: {} } })) }
+      if (m.event === 'broadcast') for (const o of all) if (o !== ws) o.send(JSON.stringify({ topic: m.topic, event: 'broadcast', ref: null, payload: m.payload }))
+    })
+  })
+}
+const noInternet = (context: BrowserContext) => context.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => ws.close())
+
+test('others join from anywhere with the match code', async ({ page, context, browser }) => {
+  const meet = meetingPlace(), other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
+  await meet(context); await meet(other)
+  const [byCode, byLink] = [await other.newPage(), await other.newPage()], errors = [...[byCode, byLink].map(watch)]
+  await Promise.all([page, byCode].map((p) => open(p).then(() => lowQuality(p))))
+  await page.getByRole('button', { name: 'Multiplayer' }).click()
+  await page.getByRole('button', { name: /^Host/ }).click()
+  await page.getByRole('radio', { name: /Underground/ }).click()
+  for (const less = page.getByRole('button', { name: 'Bots: less' }); await less.isEnabled();) await less.click()
+  await page.getByRole('button', { name: 'Open lobby' }).click()
+  const code = (await page.locator('.invite strong').textContent())!
+  expect(code).toMatch(/^[A-Z2-9]{6}$/)
+
+  await expect(page.locator('.invite img')).toBeVisible()
+  // One types the code in lower case, the other opens the link
+  await byCode.getByRole('button', { name: 'Multiplayer' }).click()
+  await byCode.getByLabel('Match code').fill(code.toLowerCase())
+  await byCode.getByRole('button', { name: 'Join', exact: true }).click()
+  await byLink.goto(`${new URL(page.url()).origin}/#debug&c=${code}`)
+  await expect(byLink.getByLabel('Match code')).toHaveValue(code)
+  await byLink.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(page.locator('.person')).toHaveCount(3, { timeout: 25_000 })
+  await byLink.close()
+
+  await page.getByRole('button', { name: /^Start/ }).click()
+  await Promise.all([playing(page), playing(byCode)])
+  const at = () => byCode.evaluate(() => { const p = window.lowcam.game.pred; return [p.x, p.z] as const })
+  const [x, z] = await at()
+  await byCode.keyboard.down('KeyW')
+  await expect.poll(async () => { const [a, b] = await at(); return Math.hypot(a - x, b - z) }, { timeout: 15_000 }).toBeGreaterThan(0.5)
+  expect(errors.flat()).toEqual([])
+})
+
+test('a wrong code and a missing internet connection are explained', async ({ page, context }) => {
+  await meetingPlace()(context)
+  await open(page)
+  await page.getByRole('button', { name: 'Multiplayer' }).click()
+  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeDisabled()
+  await page.getByLabel('Match code').fill('ABC234')
+  await page.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(page.getByText('No match with that code.')).toBeVisible({ timeout: 20_000 })
+  await noInternet(context)
+  await page.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(page.getByText('The internet connection is not working.')).toBeVisible()
+})
+
+test('two phones play without a computer or internet', async ({ page, context, browser }) => {
+  const other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true }), guest = await other.newPage()
+  await noInternet(context); await noInternet(other)
   const errors = watch(guest)
   await fakeCamera(page)
   await Promise.all([page, guest].map((p) => open(p).then(() => lowQuality(p))))
 
   await page.getByRole('button', { name: 'Multiplayer' }).click()
-  await page.getByRole('button', { name: 'Host on this phone' }).click()
+  await page.getByRole('button', { name: /^Host/ }).click()
   await page.getByRole('radio', { name: /Underground/ }).click()
   for (const less = page.getByRole('button', { name: 'Bots: less' }); await less.isEnabled();) await less.click()
   await page.getByRole('button', { name: 'Open lobby' }).click()
