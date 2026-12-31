@@ -41,6 +41,11 @@ test('controls can be changed on the game screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Back' }).tap()
   await page.getByRole('button', { name: 'Training' }).tap()
   await playing(page)
+  // The range figures stay clear of the menu icon, also with the distance of the last hit
+  // Measured in the same step, because the game keeps writing its own figures
+  const stats = await page.evaluate(() => { const e = document.querySelector('.score.range')!, c = e.cloneNode(true) as HTMLElement; c.innerHTML = '<span>Hits <b>128</b></span><span>Accuracy <b>100%</b></span><span>Heads <b>64</b></span><span>Last <b>100 m</b></span>'; e.after(c); const r = c.getBoundingClientRect(); c.remove(); return { x: r.x, width: r.width } }), icon = (await page.getByRole('button', { name: 'Menu' }).boundingBox())!, clock = (await page.locator('.osd').boundingBox())!
+  expect(stats.x + stats.width).toBeLessThanOrEqual(icon.x)
+  expect(stats.x).toBeGreaterThanOrEqual(clock.x + clock.width)
   const box = async () => (await page.locator('.tb.fire').boundingBox())!
   const before = await box()
   await page.getByRole('button', { name: 'Menu' }).tap()
