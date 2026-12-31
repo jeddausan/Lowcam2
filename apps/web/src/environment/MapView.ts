@@ -1,0 +1,286 @@
+import {
+  BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Quaternion, Vector3, type Material,
+} from 'three'
+import { quatYX, terrainMesh, type MapDef, type PhysicsWorld, type PropType, type Solid } from '@lowcam/shared'
+import { get, set } from 'idb-keyval'
+import { nodeOf } from '../core/assets'
+import type { MaterialLib, Probe } from '../rendering/materials'
+import { BAKE_VERSION, LightBaker } from './LightBaker'
+
+const CELL = 26
+interface Bucket { mat: string; pos: number[]; nor: number[]; uv: number[]; idx: number[]; splat?: number[] }
+interface Lod { near: Object3D[]; far: Object3D[]; x: number; z: number; dist: number }
+
+const wait = () => new Promise<void>((r) => setTimeout(r))
+
+/** Everything visible and static in a map, plus doors, glass and pickups. */
+export class MapView {
+  readonly group = new Group()
+  readonly baker: LightBaker
+  readonly doors: { pivot: Object3D; angle: number; target: number }[] = []
+  readonly pickups: Object3D[] = []
+  private glass: InstancedMesh | null = null
+  private readonly lods: Lod[] = []
+  private readonly geos: BufferGeometry[] = []
+  private readonly own: Material[] = []
+
+  constructor(private readonly map: MapDef, private readonly phys: PhysicsWorld, private readonly mats: MaterialLib, private readonly props: Object3D, private readonly detail: number) {
+    this.baker = new LightBaker(map, phys, 14)
+  }
+
+  async build(progress: (f: number) => void) {
+    const buckets = this.solids()
+    if (this.map.terrain) buckets.push(this.terrain())
+    await this.bake(buckets, progress)
+    this.instances()
+    this.movables()
+  }
+
+  // ---- Static geometry --------------------------------------------------------------------------
+  private solids(): Bucket[] {
+    const by = new Map<string, Bucket>()
+    const step = this.detail > 0 ? 1.25 : 2
+    const v = new Vector3(), n = new Vector3(), q = new Quaternion(), a = new Vector3(), b = new Vector3()
+    const { x0, x1, z0, z1 } = this.map.bounds
+    for (const s of this.map.solids) {
+      if (!s.visible) continue
+      const mat = `${s.mat}:${s.tint === undefined ? 'ffffff' : s.tint.toString(16).padStart(6, '0')}`
+      const key = `${mat}|${Math.floor(s.x / CELL)}|${Math.floor(s.z / CELL)}`
+      let bk = by.get(key)
+      if (!bk) by.set(key, (bk = { mat, pos: [], nor: [], uv: [], idx: [] }))
+      const r = quatYX(s.ry, s.rx)
+      q.set(r.x, r.y, r.z, r.w)
+      if (s.shape === 'cyl') { this.addCylinder(bk, s, q); continue }
+      const half = [s.hx, s.hy, s.hz] as const
+      for (let ax = 0; ax < 3; ax++) for (const sign of [-1, 1]) {
+        n.set(0, 0, 0).setComponent(ax, sign)
+        const ua = ax === 0 ? 2 : 0, va = ax === 1 ? 2 : 1
+        const hu = half[ua]!, hv = half[va]!
+        const wn = n.clone().applyQuaternion(q)
+        // Faces nobody can ever see
+        if (wn.y < -0.9 && s.y - s.hy < 0.05) continue
+        const cx = s.x + wn.x * half[ax]!, cz = s.z + wn.z * half[ax]!
+        if (Math.abs(wn.y) < 0.1 && (cx > x1 + 0.1 || cx < x0 - 0.1 || cz > z1 + 0.1 || cz < z0 - 0.1)) continue
+        const nu = Math.max(1, Math.min(60, Math.ceil((hu * 2) / step))), nv = Math.max(1, Math.min(60, Math.ceil((hv * 2) / step)))
+        a.set(0, 0, 0).setComponent(ua, 1).applyQuaternion(q)
+        b.set(0, 0, 0).setComponent(va, 1).applyQuaternion(q)
+        const base = bk.pos.length / 3
+        for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+          v.set(0, 0, 0).setComponent(ax, sign * half[ax]!).setComponent(ua, (i / nu * 2 - 1) * hu).setComponent(va, (j / nv * 2 - 1) * hv).applyQuaternion(q)
+          v.x += s.x; v.y += s.y; v.z += s.z
+          bk.pos.push(v.x, v.y, v.z)
+          bk.nor.push(wn.x, wn.y, wn.z)
+          bk.uv.push(v.dot(a), v.dot(b))
+        }
+        const flip = (ax === 0 ? -sign : ax === 1 ? -sign : sign) > 0
+        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+          const p = base + j * (nu + 1) + i, c = p + nu + 1
+          if (flip) bk.idx.push(p, p + 1, c + 1, p, c + 1, c)
+          else bk.idx.push(p, c + 1, p + 1, p, c, c + 1)
+        }
+      }
+    }
+    return [...by.values()]
+  }
+  private addCylinder(bk: Bucket, s: Solid, q: Quaternion) {
+    const g = new CylinderGeometry(s.hx, s.hx, s.hy * 2, 14, Math.max(1, Math.ceil(s.hy)))
+    g.applyMatrix4(new Matrix4().compose(new Vector3(s.x, s.y, s.z), q, new Vector3(1, 1, 1)))
+    const base = bk.pos.length / 3
+    bk.pos.push(...g.attributes.position!.array)
+    bk.nor.push(...g.attributes.normal!.array)
+    const uv = g.attributes.uv!
+    for (let i = 0; i < uv.count; i++) bk.uv.push(uv.getX(i) * s.hx * 6.28, uv.getY(i) * s.hy * 2)
+    for (const i of g.index!.array) bk.idx.push(base + i)
+    g.dispose()
+  }
+  private terrain(): Bucket {
+    const t = this.map.terrain!, { pos, idx } = terrainMesh(t)
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(pos, 3))
+    g.setIndex(new BufferAttribute(idx, 1))
+    g.computeVertexNormals()
+    const uv: number[] = [], splat: number[] = [], nor = [...g.attributes.normal!.array]
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = pos[i]!, z = pos[i + 2]!
+      uv.push(x, -z)
+      const road = Math.abs(z - Math.sin(x * 0.07) * 5)
+      const pad = Math.hypot(x, z)
+      const slope = 1 - nor[i + 1]!
+      splat.push(Math.min(1, Math.max(0, Math.max(1.35 - road / 2.6, 1.5 - pad / 11, slope * 4 - 0.4))))
+    }
+    return { mat: 'terrain', pos: [...pos], nor, uv, idx: [...idx], splat }
+  }
+
+  private async bake(buckets: Bucket[], progress: (f: number) => void) {
+    const total = buckets.reduce((s, b) => s + b.pos.length / 3, 0)
+    const bake = new Float32Array(total * 3), lamp = new Float32Array(total * 3)
+    const key = `lowcam.bake.${this.map.id}.${this.detail > 0 ? 1 : 0}`
+    // Any change to geometry or lights changes this sum and invalidates the cached result.
+    const sum = buckets.reduce((s, b) => b.pos.reduce((h, v) => (h * 31 + Math.round(v * 100)) | 0, s), 7) + this.map.lights.reduce((s, l) => s + l.power * l.x + l.color, 0) + this.map.atmosphere.ambientPower
+    const id = `${BAKE_VERSION}:${total}:${sum}`
+    const hit = await get<{ id: string; bake: Float32Array; lamp: Float32Array }>(key).catch(() => undefined)
+    if (hit?.id === id) { bake.set(hit.bake); lamp.set(hit.lamp) } else {
+      let o = 0, last = performance.now()
+      const p = { x: 0, y: 0, z: 0 }, n = { x: 0, y: 0, z: 0 }
+      for (const b of buckets) for (let i = 0; i < b.pos.length; i += 3, o += 3) {
+        p.x = b.pos[i]!; p.y = b.pos[i + 1]!; p.z = b.pos[i + 2]!
+        n.x = b.nor[i]!; n.y = b.nor[i + 1]!; n.z = b.nor[i + 2]!
+        this.baker.sample(p, n, bake, lamp, o)
+        if ((o & 255) === 0 && performance.now() - last > 40) { progress(o / (total * 3)); await wait(); last = performance.now() }
+      }
+      void set(key, { id, bake, lamp }).catch(() => {})
+    }
+    let o = 0
+    for (const b of buckets) {
+      const g = new BufferGeometry(), c = b.pos.length
+      g.setAttribute('position', new BufferAttribute(new Float32Array(b.pos), 3))
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(b.nor), 3))
+      g.setAttribute('uv', new BufferAttribute(new Float32Array(b.uv), 2))
+      g.setAttribute('aBake', new BufferAttribute(bake.slice(o, o + c), 3))
+      g.setAttribute('aLamp', new BufferAttribute(lamp.slice(o, o + c), 3))
+      if (b.splat) g.setAttribute('aSplat', new BufferAttribute(new Float32Array(b.splat), 1))
+      g.setIndex(c / 3 > 65535 ? new BufferAttribute(new Uint32Array(b.idx), 1) : new BufferAttribute(new Uint16Array(b.idx), 1))
+      const m = new Mesh(g, b.mat === 'terrain' ? this.mats.terrain('grass', 'dirt') : this.mats.get(b.mat, 'vertex'))
+      m.castShadow = b.mat !== 'terrain'
+      m.receiveShadow = true
+      m.matrixAutoUpdate = false
+      this.geos.push(g)
+      this.group.add(m)
+      o += c
+    }
+    progress(1)
+  }
+
+  // ---- Props ------------------------------------------------------------------------------------
+  private instances() {
+    const cells = new Map<string, { type: PropType; items: MapDef['props'] }>()
+    this.map.props.forEach((p, i) => {
+      if (p.type === 'grass_tuft' && this.detail < 2 && i % (this.detail ? 2 : 4)) return
+      const size = p.type === 'grass_tuft' || p.type === 'bush' ? 18 : 30
+      const key = `${p.type}|${Math.floor(p.x / size)}|${Math.floor(p.z / size)}`
+      let c = cells.get(key)
+      if (!c) cells.set(key, (c = { type: p.type, items: [] }))
+      c.items.push(p)
+    })
+    const m4 = new Matrix4(), q = new Quaternion(), e = new Euler(), pos = new Vector3(), sc = new Vector3()
+    const col = [0, 0, 0], lam = [0, 0, 0]
+    for (const { type, items } of cells.values()) {
+      const bake = new Float32Array(items.length * 3), lamp = new Float32Array(items.length * 3)
+      items.forEach((p, i) => {
+        const at = { x: p.x, y: p.y + (type === 'lamp' ? -0.15 : type === 'grass_tuft' ? 0.15 : 1), z: p.z }
+        // Start above the prop's own collision box, otherwise it would shade itself.
+        const roof = this.phys.ray({ x: at.x, y: at.y, z: at.z }, { x: 0, y: 1, z: 0 }, 3, true)
+        if (type !== 'lamp' && type !== 'grass_tuft' && type !== 'pipes' && type !== 'duct') at.y += roof ? Math.max(0, roof.t - 0.1) : 1.6
+        for (const n of [{ x: 0, y: 1, z: 0 }, { x: 0.7, y: 0.3, z: 0.64 }, { x: -0.7, y: 0.3, z: -0.64 }]) {
+          this.baker.sample(at, n, col, lam, 0)
+          for (let k = 0; k < 3; k++) { bake[i * 3 + k]! += col[k]! / 3; lamp[i * 3 + k]! += lam[k]! / 3 }
+        }
+      })
+      const cx = items.reduce((s, p) => s + p.x, 0) / items.length, cz = items.reduce((s, p) => s + p.z, 0) / items.length
+      const make = (name: string): Object3D[] => {
+        const out: Object3D[] = []
+        nodeOf(this.props, name).traverse((o) => {
+          const src = o as Mesh
+          if (!src.isMesh) return
+          const g = src.geometry.clone()
+          g.setAttribute('aBake', new InstancedBufferAttribute(bake, 3))
+          g.setAttribute('aLamp', new InstancedBufferAttribute(lamp, 3))
+          const im = new InstancedMesh(g, this.mats.get((src.material as Material).name, 'instance'), items.length)
+          items.forEach((p, i) => im.setMatrixAt(i, m4.compose(pos.set(p.x, p.y, p.z), q.setFromEuler(e.set(0, p.ry, 0)), sc.setScalar(p.s))))
+          im.computeBoundingSphere()
+          im.castShadow = type !== 'grass_tuft' && type !== 'lamp'
+          im.receiveShadow = true
+          im.matrixAutoUpdate = false
+          this.geos.push(g)
+          this.group.add(im)
+          out.push(im)
+        })
+        return out
+      }
+      const near = make(type)
+      const lod = this.props.getObjectByName(type + '_lod1')
+      if (lod || type === 'grass_tuft') this.lods.push({ near, far: lod ? make(type + '_lod1') : [], x: cx, z: cz, dist: type === 'grass_tuft' ? [22, 32, 46][this.detail]! : [16, 30, 44][this.detail]! })
+    }
+  }
+
+  // ---- Doors, glass, pickups, switches ------------------------------------------------------------
+  private movables() {
+    const one = (name: string, probe: Probe) => {
+      const o = nodeOf(this.props, name).clone()
+      const free = this.mats.dress(o, probe)
+      this.freeDress.push(free)
+      o.traverse((m) => { m.castShadow = true; m.receiveShadow = true })
+      return o
+    }
+    const lit = (x: number, y: number, z: number): Probe => ({ value: this.baker.probe({ x, y, z }, new Color(), 1) })
+    for (const d of this.map.doors) {
+      const c = Math.cos(d.ry), s = Math.sin(d.ry)
+      const pivot = new Object3D()
+      pivot.position.set(d.x - (c * d.w) / 2, d.y, d.z + (s * d.w) / 2)
+      pivot.rotation.y = d.ry
+      const leaf = one('door', lit(d.x + s * 0.4, d.y + 1.2, d.z + c * 0.4))
+      leaf.position.set(d.w / 2, 0, 0)
+      leaf.scale.set(d.w - 0.02, d.h - 0.02, 1)
+      pivot.add(leaf)
+      this.group.add(pivot)
+      this.doors.push({ pivot, angle: 0, target: 0 })
+    }
+    for (const s of this.map.switches) {
+      const o = one('switch', lit(s.x + Math.sin(s.ry) * 0.3, s.y, s.z + Math.cos(s.ry) * 0.3))
+      o.position.set(s.x, s.y, s.z)
+      o.rotation.y = s.ry
+      this.group.add(o)
+    }
+    for (const p of this.map.pickups) {
+      const o = one(p.kind === 'ammo' ? 'pickup_ammo' : 'pickup_med', lit(p.x, p.y + 0.6, p.z))
+      o.position.set(p.x, p.y, p.z)
+      this.pickups.push(o)
+      this.group.add(o)
+    }
+    if (this.map.glass.length) {
+      const mat = new MeshStandardMaterial({ color: 0xa9c4c4, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.2, side: 2, depthWrite: false, envMapIntensity: 1.4 })
+      this.own.push(mat)
+      const g = new PlaneGeometry(1, 1)
+      this.geos.push(g)
+      this.glass = new InstancedMesh(g, mat, this.map.glass.length)
+      this.map.glass.forEach((_, i) => this.setGlass(i, false))
+      this.glass.frustumCulled = false
+      this.group.add(this.glass)
+    }
+  }
+  private readonly freeDress: (() => void)[] = []
+
+  setGlass(i: number, broken: boolean) {
+    const g = this.map.glass[i]
+    if (!g || !this.glass) return
+    this.glass.setMatrixAt(i, new Matrix4().compose(new Vector3(g.x, g.y, g.z), new Quaternion().setFromEuler(new Euler(0, g.ry, 0)), broken ? new Vector3(0, 0, 0) : new Vector3(g.w, g.h, 1)))
+    this.glass.instanceMatrix.needsUpdate = true
+  }
+  setDoor(i: number, open: boolean, instant = false) {
+    const d = this.doors[i]
+    if (!d) return
+    d.target = open ? 1.75 : 0
+    if (instant) d.angle = d.target
+  }
+
+  update(dt: number, cx: number, cz: number) {
+    for (const [i, d] of this.doors.entries()) {
+      if (d.angle === d.target) continue
+      d.angle += (d.target - d.angle) * Math.min(1, dt * 9)
+      if (Math.abs(d.angle - d.target) < 0.003) d.angle = d.target
+      d.pivot.rotation.y = this.map.doors[i]!.ry + d.angle
+    }
+    for (const l of this.lods) {
+      const near = Math.hypot(l.x - cx, l.z - cz) < l.dist
+      for (const o of l.near) o.visible = near
+      for (const o of l.far) o.visible = !near
+    }
+  }
+  dispose() {
+    this.geos.forEach((g) => g.dispose())
+    this.own.forEach((m) => m.dispose())
+    this.freeDress.forEach((f) => f())
+    this.group.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() })
+    this.group.removeFromParent()
+  }
+}

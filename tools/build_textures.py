@@ -126,7 +126,7 @@ def metal():
 def corrugated():
     wave = 0.5 + 0.5 * np.cos(X * 2 * np.pi * 12)
     prof = smooth(0.25, 0.75, wave)
-    rust = smooth(0.62, 0.85, 0.7 * noise(61, 1.8, 1, 70, 0.35, 1) + 0.3 * noise(62, 1, 10, 200))
+    rust = 0.35 * smooth(0.66, 0.9, 0.6 * noise(61, 1.2, 4, 70, 0.35, 1) + 0.4 * noise(62, 1, 10, 200))
     c = mix([0.42, 0.46, 0.47], [0.52, 0.55, 0.55], noise(63, 2, 1, 20)) * (0.78 + 0.25 * prof)[..., None]
     c = mix(c, mix([0.32, 0.17, 0.1], [0.45, 0.26, 0.14], noise(64, 1, 5, 120)), rust)
     save("corrugated", c, 0.2 + 0.6 * prof + 0.05 * rust, 0.55 + 0.35 * rust, 5)

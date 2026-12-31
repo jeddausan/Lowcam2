@@ -149,8 +149,9 @@ export class BotBrain {
     if (goal?.use && onGoal) { this.state = 'objective'; this.useHold = true; this.path = []; return }
 
     const c = this.contact, age = c ? m.time - c.t : Infinity
-    // Somebody carrying out the objective does not chase every noise.
-    if (c && age < (goal?.use ? 2.5 : 9)) {
+    // With an objective, bots stay on it: they follow up sightings briefly and leave noises far from it alone.
+    const chase = !goal ? 9 : goal.use ? 0.6 : c && distXZ(c.pos, goal.pos) < 14 ? 6 : 1.5
+    if (c && age < chase) {
       const next: BotState = c.seen ? 'search' : 'investigate'
       if (this.state !== next || this.arrived) {
         if (distXZ(c.pos, ps) < 2.5 || !this.go(c.pos)) this.contact = null

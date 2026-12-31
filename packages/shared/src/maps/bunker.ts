@@ -2,7 +2,7 @@ import { MapBuilder, door, gap, win } from './builder'
 
 export const bunker = () => {
   const b = new MapBuilder('bunker', 'Underground Facility', 'Close corridors around a control room, lit by failing lamps', [-33, -23, 33, 23], {
-    skyTop: 0x050607, skyHorizon: 0x0a0b0c, sun: 0x000000, sunPower: 0, sunDir: [0, 1, 0], ambient: 0x6e7c86, ambientPower: 0.12,
+    skyTop: 0x050607, skyHorizon: 0x0a0b0c, sun: 0x000000, sunPower: 0, sunDir: [0, 1, 0], ambient: 0x6e7c86, ambientPower: 0.5,
     fog: 0x0d1012, fogDensity: 0.02, rain: false, wind: 0, ambience: 'bunker',
   })
   const H = 3.2

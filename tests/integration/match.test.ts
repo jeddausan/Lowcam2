@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { anglesTo, Btn, CmdBatch, COMBAT_MAPS, CreateSchema, DEFAULT_LOADOUT, DEFAULT_SETTINGS, eyePos, Match, MODES, MOVE, PROTOCOL_VERSION, TICK_RATE, type GameEvent, type MatchPlayer } from '@lowcam/shared'
+import { BotBrain } from '../../packages/shared/src/ai/bot'
 import { cmd, init, settings } from '../unit/helpers'
 
 beforeAll(init)
@@ -39,21 +40,36 @@ describe('bot matches', () => {
     expect(m.result!.rows[0]![3]).toBeGreaterThan(0)
     m.dispose()
   })
-  it('search and destroy plays rounds, plants and swaps sides', () => {
-    let plants = 0, rounds = 0
+  it('search and destroy plays rounds and swaps sides', () => {
+    let rounds = 0
     const sides = new Set<number>()
     for (const map of ['bunker', 'facility'] as const) {
       const m = new Match(settings({ mode: 'snd', map, bots: 8, scoreLimit: 4 }))
       step(m, 1400, (evs) => {
-        for (const e of evs) { if (e.e === 'bomb' && e.what === 'plant') plants++; if (e.e === 'round') rounds++ }
+        for (const e of evs) if (e.e === 'round') rounds++
         sides.add(m.rules.state(m.players.values().next().value!).attackers)
       })
       expect(Math.max(...m.result!.score)).toBe(4)
       m.dispose()
     }
-    expect(plants).toBeGreaterThan(0)
     expect(rounds).toBeGreaterThanOrEqual(8)
     expect(sides).toEqual(new Set([0, 1]))
+  })
+  it.each(COMBAT_MAPS)('a bot carries the charge to a site and it detonates on %s', (map) => {
+    const m = new Match(settings({ mode: 'snd', map, scoreLimit: 4 }))
+    // The only defender hovers out of reach, so nothing but the objective decides the round.
+    const d = m.addPlayer({ name: 'D', team: 1 })
+    const brain = new BotBrain(1)
+    brain.attach(m, m.addPlayer({ name: 'Bot', team: 0 }, brain))
+    const seen: string[] = []
+    for (let i = 0; i < 175 && !seen.includes('explode'); i++) for (let k = 0; k < TICK_RATE; k++) {
+      Object.assign(d.ps, { y: 300, vy: 0 })
+      m.tick()
+      for (const e of (m as unknown as { broadcast: GameEvent[] }).broadcast) if (e.e === 'bomb') seen.push(e.what)
+      m.endTick()
+    }
+    expect(seen.slice(0, 2)).toEqual(['plant', 'explode'])
+    m.dispose()
   })
 })
 

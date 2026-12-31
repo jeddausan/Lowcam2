@@ -27,6 +27,7 @@
     "assets:audio": "python3 tools/build_audio.py"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",

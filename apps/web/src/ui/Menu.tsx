@@ -1,0 +1,51 @@
+import { useEffect, useState } from 'react'
+import { useStore } from '../core/store'
+import { levelOf, profile, xpForLevel } from '../settings/settings'
+import { app, go, startTraining } from './app'
+import { audio } from '../audio/AudioEngine'
+import { Page } from './controls'
+
+export const Clock = () => {
+  const [t, set] = useState(() => new Date())
+  useEffect(() => { const i = setInterval(() => set(new Date()), 1000); return () => clearInterval(i) }, [])
+  const p = (n: number) => String(n).padStart(2, '0')
+  return <>{`${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`}</>
+}
+const ITEMS: [string, string, () => void][] = [
+  ['Play', 'Against bots on this device', () => go('play')],
+  ['Multiplayer', 'With people on your Wi-Fi', () => go('multiplayer')],
+  ['Training', 'Shooting range', () => void startTraining()],
+  ['Loadout', 'Weapons and finishes', () => go('loadout')],
+  ['Settings', '', () => go('settings')],
+]
+const SMALL: [string, () => void][] = [['Profile', () => go('profile')], ['Statistics', () => go('stats')], ['Credits', () => go('credits')]]
+
+export const Home = () => {
+  const p = useStore(profile, (v) => v), error = useStore(app, (a) => a.error)
+  const lvl = levelOf(p.xp), a = xpForLevel(lvl), b = xpForLevel(lvl + 1)
+  return (
+    <section className="home">
+      <div className="osd-top"><span className="rec">REC</span><span><Clock /></span></div>
+      <h1 className="logo">LOWCAM</h1>
+      <nav>
+        {ITEMS.map(([t, d, f]) => <button type="button" key={t} onPointerEnter={() => audio.ui('ui_hover', 0.35)} onClick={() => { audio.unlock(); f() }}><b>{t}</b>{d && <span>{d}</span>}</button>)}
+      </nav>
+      <div className="home-small">{SMALL.map(([t, f]) => <button type="button" key={t} onClick={() => { audio.unlock(); f() }}>{t}</button>)}</div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="button" className="home-id" onClick={() => go('profile')}><b>{p.name}</b><span>Level {lvl}</span><i style={{ '--f': `${((p.xp - a) / (b - a)) * 100}%` } as React.CSSProperties} /></button>
+    </section>
+  )
+}
+
+export const Credits = () => (
+  <Page title="Credits">
+    <div className="prose">
+      <p>LOWCAM is an original game. Its maps, weapons, characters, textures and sounds were made for it with scripts that ship in the source code. No assets from other games were used.</p>
+      <h2>Built with</h2>
+      <ul>
+        <li>three.js (MIT)</li><li>Rapier physics (Apache 2.0)</li><li>Colyseus (MIT)</li><li>Recast Navigation (MIT and Zlib)</li><li>React (MIT)</li><li>Zod, idb-keyval, qrcode (MIT and Apache 2.0)</li>
+        <li>Blender, for modelling and animation</li><li>Barlow Condensed and B612 Mono typefaces (SIL Open Font License)</li>
+      </ul>
+    </div>
+  </Page>
+)

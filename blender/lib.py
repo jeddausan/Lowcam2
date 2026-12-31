@@ -157,7 +157,6 @@ class Mesh:
         me = bpy.data.meshes.new(name)
         bm.to_mesh(me)
         bm.free()
-        me.validate()
         for m in self.mats:
             me.materials.append(material(m))
         if smooth:
@@ -169,6 +168,8 @@ class Mesh:
             ob.parent = parent
         for b in sorted(self.groups, key=self.groups.get):
             ob.vertex_groups.new(name=b)
+        # Only now: validating without the groups would discard all bone weights
+        me.validate()
         return ob
 
 
@@ -199,6 +200,8 @@ def check(max_tris):
             bad.append(f"{o.name}: unapplied scale")
         if max(o.dimensions) > 14:
             bad.append(f"{o.name}: implausible size {tuple(o.dimensions)}")
+        if o.vertex_groups and not all(v.groups for v in me.vertices):
+            bad.append(f"{o.name}: vertices without bone weights")
     if bad:
         raise SystemExit("Asset check failed:\n  " + "\n  ".join(bad))
 
