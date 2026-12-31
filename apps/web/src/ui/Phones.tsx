@@ -4,7 +4,8 @@ import { audio } from '../audio/AudioEngine'
 import { useStore } from '../core/store'
 import type { PhoneHost } from '../networking/phone'
 import { decodeSignal } from '../networking/signal'
-import { app, cancelJoin, hostOnPhone, joinInvite } from './app'
+import { cleanCode, isCode } from '../networking/rendezvous'
+import { app, cancelJoin, hostOnPhone, joinInvite, joinOnline } from './app'
 import { isTouch } from '../settings/settings'
 import { Button, Page } from './controls'
 import { NameField } from './Multiplayer'
@@ -63,7 +64,7 @@ const Paste = ({ label, onText }: { label: string; onText: (t: string) => void }
   const [v, set] = useState('')
   return <form className="paste" onSubmit={(e) => { e.preventDefault(); if (v.trim()) { onText(v); set('') } }}><label className="field"><span>{label}</span><input value={v} spellCheck={false} autoComplete="off" autoCapitalize="off" onChange={(e) => set(e.target.value)} /></label><button type="submit" className="btn plain" disabled={!v.trim()}>Use</button></form>
 }
-const Share = ({ text, link }: { text: string; link?: boolean }) => {
+export const Share = ({ text, link, label = 'Send as text' }: { text: string; link?: boolean; label?: string }) => {
   const [done, setDone] = useState(false)
   const share = async () => {
     try {
@@ -71,7 +72,7 @@ const Share = ({ text, link }: { text: string; link?: boolean }) => {
       else { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500) }
     } catch { /* closed without sharing */ }
   }
-  return <Button onClick={() => void share()}>{done ? 'Copied' : 'Send as text'}</Button>
+  return <Button onClick={() => void share()}>{done ? 'Copied' : label}</Button>
 }
 
 /** Shown on the hosting phone: its code on the left, its camera on the right. */
@@ -113,7 +114,9 @@ const Reply = ({ reply }: { reply: string }) => (
 export const PhoneMultiplayer = () => {
   const invite = useStore(app, (a) => a.invite), reply = useStore(app, (a) => a.reply), setup = useStore(app, (a) => a.setup)
   const [view, setView] = useState<'start' | 'create' | 'scan'>('start')
-  const [bad, setBad] = useState('')
+  const link = useStore(app, (a) => a.joinCode)
+  const [code, setCode] = useState(link), [bad, setBad] = useState('')
+  useEffect(() => { if (link) { setCode(link); setView('start') } }, [link])
   if (reply) return <Reply reply={reply} />
   if (invite) return <Page title="Join a match" onBack={cancelJoin} aside={<Button kind="main" onClick={() => void joinInvite(invite)}>Join</Button>}><div className="prose"><NameField /><p>You were invited to a match on this Wi-Fi. After you press Join, a reply code appears for the host to scan.</p></div></Page>
   if (view === 'create') return <Page title="New match" wide onBack={() => setView('start')} aside={<Button kind="main" onClick={() => void hostOnPhone({ ...setup, maxPlayers: Math.min(setup.maxPlayers, PHONE_LIMIT) })}>Open lobby</Button>}><MatchForm online value={{ ...setup, maxPlayers: Math.min(setup.maxPlayers, PHONE_LIMIT) }} max={PHONE_LIMIT} onChange={(s) => app.set({ setup: s })} /></Page>
@@ -125,8 +128,13 @@ export const PhoneMultiplayer = () => {
     <Page title="Multiplayer">
       <div className="phones">
         <NameField />
-        <div className="phone-choice"><Button kind="main" onClick={() => setView('create')}>{isTouch ? 'Host on this phone' : 'Host in this browser'}</Button><Button onClick={() => { setBad(''); setView('scan') }}>Join by scanning</Button></div>
-        <p className="note">Everybody has to be on the same Wi-Fi, or on the hotspot of one phone. The hosting phone runs the match, so use the fastest one and keep its screen on.</p>
+        <form className="join-code" onSubmit={(e) => { e.preventDefault(); if (isCode(code)) void joinOnline(code) }}>
+          <label className="field"><span>Match code</span><input className="code" value={code} placeholder="ABC234" autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} /></label>
+          <button type="submit" className="btn main" disabled={!isCode(code)}>Join</button>
+        </form>
+        <p className="note">Works from any Wi-Fi or mobile data.</p>
+        <div className="phone-choice"><Button kind={link ? 'plain' : 'main'} onClick={() => setView('create')}>{isTouch ? 'Host on this phone' : 'Host in this browser'}</Button><Button onClick={() => { setBad(''); setView('scan') }}>Join without internet</Button></div>
+        <p className="note">The hosting device runs the match, so use the fastest one with the best connection and keep its screen on.</p>
       </div>
     </Page>
   )

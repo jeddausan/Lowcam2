@@ -4,17 +4,20 @@
 
 The game page is a set of static files. Any `https` web host can serve `apps/web/dist`. For GitHub Pages:
 in the repository open **Settings → Pages → Source: GitHub Actions**; the *Publish page* workflow then publishes every
-change of `main`. The page is public, but it only delivers files: matches run inside the hosting phone's browser, and
-phones connect directly to each other within their Wi-Fi. No match data goes through the internet.
+change of `main`. The page is public, but it only delivers files: matches run inside the hosting player's browser and
+players connect directly to it. A Supabase Realtime channel only introduces them to each other; if that project is
+paused or removed, match codes stop working while scanning two codes on the same Wi-Fi still does.
 
 Good to know:
 
 - `https` is required, because browsers only give the camera to secure pages.
 - If the hosting phone locks its screen or leaves the page, the match stops for everyone until it is back. If it
   closes the page, the match is over.
-- "Still no connection": the Wi-Fi may keep devices apart (guest networks often do). Use one phone's hotspot. Allowing
+- "These two networks do not allow a direct connection": some mobile and company networks block it. Another network or
+  one phone's hotspot helps. A TURN relay would solve it for good, but needs an account with a relay provider.
+- "Still no connection" when scanning: the Wi-Fi may keep devices apart (guest networks often do). Use one phone's hotspot. Allowing
   the camera on the hosting phone also helps, because the browser then reveals its real local address to the others.
-- A phone that loses the connection for more than 20 seconds has to be added again by scanning.
+- A phone that loses the connection for more than 20 seconds has to join again with the code, or by scanning.
 
 # With a computer
 

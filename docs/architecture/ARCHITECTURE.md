@@ -55,12 +55,23 @@ There is therefore no "offline version" of a rule that could drift from the serv
 | Host | Carrier | Joining |
 | --- | --- | --- |
 | Computer | `MatchRoom`, Colyseus over WebSocket | Address or QR code |
-| Phone | `web/networking/phone.ts`, WebRTC data channels | Two QR codes, invitation and reply |
+| Phone | `web/networking/phone.ts`, WebRTC data channels | Match code, or two QR codes without internet |
 
-WebRTC normally needs a signalling server to introduce two devices. Here the QR codes do that (`signal.ts`): they hold
-only credentials, a certificate fingerprint and **private** addresses, and the session description is rebuilt from
-checked fields. There is no STUN or TURN server, so devices cannot find each other outside their network. The hosting
-player is trusted by the others, as with every game hosted by a player.
+Two browsers must exchange a few hundred bytes before they can connect directly:
+
+- **Match code** (`rendezvous.ts`): both open the Supabase Realtime channel named after the code. The guest says *hi*,
+  the host answers with an offer for that guest, the guest replies, and the channel is no longer needed. Nothing is
+  stored and no table is involved. STUN servers (Google, Cloudflare) tell each device its public address.
+- **QR codes** (`signal.ts`): the same offer and reply on two screens. Local addresses only, no server at all.
+
+In both cases the session description is rebuilt from checked fields, never taken as it comes. Limits and trust:
+
+- There is no TURN relay. If both networks hide their devices too well (some mobile networks, company Wi-Fi), no direct
+  connection is possible and the guest is told so.
+- Directly connected players can see each other's IP address, as in any peer-to-peer game.
+- Whoever knows the code can join. The hosting player is trusted by the others.
+- `VITE_RENDEZVOUS_URL` and `VITE_RENDEZVOUS_KEY` point a build to another Realtime project. The key in the source is a
+  publishable browser key; secret keys must never go there.
 
 ## Key modules
 

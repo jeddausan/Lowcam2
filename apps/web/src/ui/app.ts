@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, type LobbyEntry, type MatchResult, type MatchSettings, initPhysics } from '@lowcam/shared'
 import { audio } from '../audio/AudioEngine'
 import { Store } from '../core/store'
-import { answerInvite, PhoneHost, type Joining } from '../networking/phone'
+import { answerInvite, joinWithCode, PhoneHost, type Joining } from '../networking/phone'
 import { LocalSession, NetRoom, type Session } from '../networking/session'
 import { applyResult, type Reward } from '../settings/progress'
 import { isTouch, levelOf, profile } from '../settings/settings'
@@ -19,6 +19,14 @@ export const app = new Store<AppState>({
   invite: '', reply: '', outcome: null, setup: { ...DEFAULT_SETTINGS, bots: 7 },
 })
 if (app.value.joinCode) app.value.screen = 'multiplayer'
+/** A link with a match code: #c=ABC234. */
+const readCode = () => {
+  const m = /[#&]c=([A-Za-z0-9]{6})(?![A-Za-z0-9])/.exec(location.hash)
+  if (!m) return
+  history.replaceState(null, '', location.pathname + location.search + location.hash.replace(/&?c=[A-Za-z0-9]+/, '').replace(/^#&?$/, ''))
+  if (app.value.session || app.value.room) return
+  app.set({ joinCode: m[1]!.toUpperCase(), invite: '', error: '', screen: 'multiplayer' })
+}
 /** Invitations travel behind the # of the address, so they never reach the web server. */
 const readInvite = () => {
   const m = /[#&]j=([\w-]+)/.exec(location.hash)
@@ -27,8 +35,9 @@ const readInvite = () => {
   if (app.value.session || app.value.room) return
   app.set({ invite: m[1]!, reply: '', error: '', screen: 'multiplayer' })
 }
-readInvite()
-window.addEventListener('hashchange', readInvite)
+const readLink = () => { readCode(); readInvite() }
+readLink()
+window.addEventListener('hashchange', readLink)
 
 export const go = (screen: Screen) => { audio.ui('ui_click', 0.5); app.set({ screen, error: '' }) }
 const fail = (e: unknown) => app.set({ busy: '', error: e instanceof Error ? e.message : 'Something went wrong.' })
@@ -74,6 +83,7 @@ export const joinMatch = (e: LobbyEntry) => net('Joining', (n, l) => NetRoom.joi
 export const joinByCode = (c: string) => net('Joining', (n, l) => NetRoom.joinCode(c, n, profile.value.loadout, l))
 
 export const hostOnPhone = (s: MatchSettings) => net('Opening the match', (name, level) => PhoneHost.create(s, { name, loadout: profile.value.loadout, level }))
+export const joinOnline = (code: string) => net('Connecting to the host', (name, level) => joinWithCode(code, { name, loadout: profile.value.loadout, level }))
 let joining: Joining | null = null
 export const joinInvite = async (text: string) => {
   audio.unlock()
