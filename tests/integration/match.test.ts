@@ -77,7 +77,7 @@ describe('server authority', () => {
   })
   it('does not hit through walls', () => {
     const { m, a, b, put, send } = duel()
-    put(b, 3.5, -16)
+    put(b, 3.5, -16); step(m, 0.2)
     for (let i = 0; i < 30; i++) { send(a, { ...anglesTo(eyePos(a.ps), { x: 3.5, y: 1.1, z: -16 }), b: Btn.FIRE }); send(b); step(m, 1 / 30) }
     expect(b.ps.hp).toBe(100)
     m.dispose()
