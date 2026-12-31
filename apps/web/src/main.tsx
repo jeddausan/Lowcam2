@@ -34,6 +34,8 @@ class Guard extends Component<{ children: ReactNode }, { bad: boolean }> {
   static getDerivedStateFromError() { return { bad: true } }
   override render() { return this.state.bad ? <div className="busy">Something broke. <button type="button" className="btn main" onClick={() => location.reload()}>Reload</button></div> : this.props.children }
 }
+// Playing without internet after the first visit. Browsers only allow it over https and on localhost.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('./sw.js').catch(() => {})
 void loadStorage().then(() => {
   audio.setVolumes(settings.value.audio)
   const unlock = () => audio.unlock()

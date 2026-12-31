@@ -6,9 +6,21 @@ phones, and it is played **with people on the same Wi-Fi** or against bots.
 ![Industrial Complex](docs/media/industrial.webp)
 ![Forest Outpost](docs/media/forest.webp)
 
-## Play
+## Play on phones only
 
-You need [Node.js](https://nodejs.org) 20.19 or newer on **one** computer.
+No computer is needed. Open the game's web page on each phone; after the first visit it also starts without internet.
+
+- **Alone:** *Play* or *Training* run completely on the phone.
+- **Together, on the same Wi-Fi or one phone's hotspot:** one phone chooses *Multiplayer → Host on this phone →
+  Open lobby → Add players*. The others scan its code, press *Join*, and show their reply code to the hosting
+  phone's camera. Up to 8 players.
+
+The page must come over `https`, see [publishing the page](docs/deployment/DEPLOYMENT.md#phones-only).
+Add it to the home screen for a full screen picture, which on iPhone is the only way to get one.
+
+## Play with a computer as host
+
+This gives the smoothest matches, up to 12 players and joining with a single scan. You need [Node.js](https://nodejs.org) 20.19 or newer on **one** computer.
 
 ```sh
 npm install

@@ -48,6 +48,20 @@ There is therefore no "offline version" of a rule that could drift from the serv
 - Validation: Zod/number-range checks on every message, a message rate limit, and reconnection
   tokens (Colyseus) with a 20 s grace period.
 
+## Phones without a computer
+
+`shared/simulation/lobby.ts` (`MatchHost`) owns lobby, validation and the match clock. Two carriers use it:
+
+| Host | Carrier | Joining |
+| --- | --- | --- |
+| Computer | `MatchRoom`, Colyseus over WebSocket | Address or QR code |
+| Phone | `web/networking/phone.ts`, WebRTC data channels | Two QR codes, invitation and reply |
+
+WebRTC normally needs a signalling server to introduce two devices. Here the QR codes do that (`signal.ts`): they hold
+only credentials, a certificate fingerprint and **private** addresses, and the session description is rebuilt from
+checked fields. There is no STUN or TURN server, so devices cannot find each other outside their network. The hosting
+player is trusted by the others, as with every game hosted by a player.
+
 ## Key modules
 
 | Module | Responsibility |

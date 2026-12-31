@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { BUILD_TEAM_NAMES, MAP_INFO, MODE_INFO, type LobbyEntry } from '@lowcam/shared'
+import { BUILD_TEAM_NAMES, MAP_INFO, MODE_INFO, type LobbyEntry, type LobbyState } from '@lowcam/shared'
 import { useStore } from '../core/store'
-import { findHost, listMatches, type HostInfo, type LobbyState } from '../networking/session'
+import { findHost, listMatches, type HostInfo } from '../networking/session'
 import { profile } from '../settings/settings'
 import { app, hostMatch, joinByCode, joinMatch, leaveLobby } from './app'
 import { Button, Page } from './controls'
+import { Invite, PhoneMultiplayer } from './Phones'
 import { MatchForm } from './Setup'
 
 const local = () => /^(localhost|127\.|\[::1\])/.test(location.host)
@@ -39,14 +40,7 @@ export const Multiplayer = () => {
     return () => { on = false; clearInterval(t) }
   }, [])
   if (host === undefined) return <Page title="Multiplayer"><p className="note">Looking for the host…</p></Page>
-  if (!host) return (
-    <Page title="Multiplayer">
-      <div className="prose">
-        <p>Multiplayer runs on a computer in your own network. This page was not opened from one.</p>
-        <ol><li>On one computer, open the LOWCAM folder in a terminal and run <code>npm run host</code>.</li><li>It prints an address such as <code>http://192.168.1.20:2567</code>.</li><li>Open that address on every device connected to the same Wi-Fi, including that computer.</li></ol>
-      </div>
-    </Page>
-  )
+  if (!host) return <PhoneMultiplayer />
   if (create) return <Page title="New match" wide onBack={() => setCreate(false)} aside={<Button kind="main" onClick={() => void hostMatch({ ...setup, bots: Math.min(setup.bots, setup.maxPlayers - 1), maxPlayers: Math.min(setup.maxPlayers, host.maxPlayers) })}>Open lobby</Button>}><MatchForm online value={{ ...setup, maxPlayers: Math.min(setup.maxPlayers, host.maxPlayers) }} max={host.maxPlayers} onChange={(s) => app.set({ setup: s })} /></Page>
   return (
     <Page title="Multiplayer" aside={<Button kind="main" onClick={() => setCreate(true)}>New match</Button>}>
@@ -82,6 +76,7 @@ const none = { subscribe: () => () => {}, get: () => empty }
 const LobbyRoom = () => {
   const room = useStore(app, (a) => a.room), l = useStore(room?.lobby ?? none, (v) => v.state)
   const [qr, setQr] = useState(''), [url, setUrl] = useState(''), [host, setHost] = useState<HostInfo | null>(null)
+  const [inviting, setInviting] = useState(false)
   const code = l?.code
   useEffect(() => {
     if (!code) return
@@ -113,12 +108,15 @@ const LobbyRoom = () => {
           ))}
           {l.settings.bots > 0 && <p className="note">Up to {l.settings.bots} bots fill the free places.</p>}
         </div>
-        <div className="invite">
+        {code ? <div className="invite">
           {qr && !alone(host) && <img src={qr} alt={`QR code for ${url}`} width={160} height={160} />}
           <div><span>Match code</span><strong>{l.code}</strong><small>{alone(host) ? 'This computer is not connected to a network, so only this computer can join.' : url}</small></div>
-        </div>
+        </div> : room.phone ? (
+          <div className="invite phone-invite"><div><span>Same Wi-Fi, no computer</span><Button kind="main" onClick={() => setInviting(true)}>Add players</Button><small>Keep this phone’s screen on. If it leaves the page, the match stops for everyone.</small></div></div>
+        ) : null}
         <MatchForm online value={l.settings} locked={!isHost} max={host?.maxPlayers ?? 8} onChange={(s) => room.configure(s)} />
       </div>
+      {inviting && room.phone && <Invite host={room.phone} onClose={() => setInviting(false)} />}
     </Page>
   )
 }

@@ -8,7 +8,10 @@
   match by invite link, two-finger touch control. Any console error fails them
 - Server: 12 players on the largest map take under 1 ms of the 33 ms available per tick (mean), about 28 kB/s per player
 
+- Phone-hosted match between two browser pages, with the real QR scanner on a simulated camera, and offline start
+
 ## Not checked yet
+- **Phone hosting on real phones**: camera scanning, Wi-Fi behaviour, and whether a phone is fast enough to host
 - **Real devices.** Everything ran in Chromium on a machine without a graphics card. Frame rate, heat and feel on
   real computers and phones are unknown
 - Safari and Firefox

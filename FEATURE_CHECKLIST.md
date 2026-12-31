@@ -17,6 +17,8 @@
 ## Multiplayer (same Wi-Fi)
 - [x] Host, list of open matches, codes, QR invite, lobby with teams and ready
 - [x] Host decides movement, hits, damage, ammunition, score; lag compensation; interest management
+- [x] Phones only: one phone hosts up to 8, joining by scanning two codes; works offline after the first visit
+- [ ] Rejoining a phone-hosted match without scanning again; handing the match to another phone
 - [x] Message validation, rate limits, 20 s reconnection
 - [ ] Dropped: public matchmaking, regions, cloud hosting, accounts, PostgreSQL
 

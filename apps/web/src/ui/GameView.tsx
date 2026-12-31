@@ -11,16 +11,18 @@ import { app, crash, goFullscreen, leaveMatch, onResult, rematch } from './app'
 import { Button } from './controls'
 import { HudLayer } from './Hud'
 import { LoadoutEditor } from './Loadout'
+import { Invite } from './Phones'
 import { SettingsPanel } from './Settings'
 import { TouchControls } from './Touch'
 
 export const GameView = () => {
   const session = useStore(app, (a) => a.session), outcome = useStore(app, (a) => a.outcome)
+  const phone = useStore(app, (a) => a.room?.phone)
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<Game | null>(null)
   const [input, setInput] = useState<Input | null>(null)
   const [load, setLoad] = useState<{ f: number; what: string } | null>({ f: 0, what: 'Loading models' })
-  const [menu, setMenu] = useState<'none' | 'pause' | 'loadout' | 'settings'>('none')
+  const [menu, setMenu] = useState<'none' | 'pause' | 'loadout' | 'settings' | 'invite'>('none')
   const open = useCallback(() => setMenu((m) => (m === 'none' ? 'pause' : m)), [])
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export const GameView = () => {
       const g = await Game.create(canvas.current!, session, inp, models, { result: onResult, fatal: crash }, (f, what) => { if (!dead) setLoad({ f, what }) })
       if (dead) { g.dispose(); return }
       game.current = g
-      if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { lowcam: { game: g, input: inp, session, hud } })
+      if (import.meta.env.DEV || location.hash.includes('debug')) Object.assign(window, { lowcam: { game: g, input: inp, session, hud } })
       g.start()
       setInput(inp)
       setLoad(null)
@@ -73,6 +75,7 @@ export const GameView = () => {
           <Button kind="main" onClick={resume}>Continue</Button>
           <Button onClick={() => setMenu('loadout')}>Loadout</Button>
           <Button onClick={() => setMenu('settings')}>Settings</Button>
+          {phone && <Button onClick={() => setMenu('invite')}>Add players</Button>}
           {training && <Button onClick={() => { game.current?.resetRange(); resume() }}>Reset range score</Button>}
           <Button kind="danger" onClick={leaveMatch}>{training ? 'Leave the range' : 'Leave match'}</Button>
         </div>
@@ -81,6 +84,7 @@ export const GameView = () => {
         <div className="overlay sheet"><header><button type="button" className="back" onClick={() => { audio.ui('ui_click', 0.5); setMenu('pause') }}>Back</button><h1>{menu === 'loadout' ? 'Loadout' : 'Settings'}</h1>{menu === 'loadout' && !training && <p className="note">Changes apply when you next spawn.</p>}</header>
           <div className="page-body">{menu === 'loadout' ? <LoadoutEditor onChange={(l) => session.setLoadout(l)} /> : <SettingsPanel inGame />}</div></div>
       )}
+      {!outcome && menu === 'invite' && phone && <Invite host={phone} onClose={() => setMenu('pause')} />}
       {outcome && <Results />}
     </div>
   )
