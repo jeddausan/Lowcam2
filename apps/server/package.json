@@ -1,0 +1,21 @@
+{
+  "name": "@lowcam/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --packages=external --alias:@lowcam/shared=../../packages/shared/src/index.ts --outfile=dist/index.js",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@colyseus/core": "^0.18.33",
+    "@colyseus/ws-transport": "^0.18.7",
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@recast-navigation/generators": "^0.44.0",
+    "colyseus": "^0.18.13",
+    "express": "^5.3.0",
+    "recast-navigation": "^0.44.0",
+    "zod": "^4.6.7"
+  }
+}
