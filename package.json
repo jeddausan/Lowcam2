@@ -1,0 +1,47 @@
+{
+  "name": "lowcam",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:web": "npm run dev -w @lowcam/web",
+    "dev:server": "npm run dev -w @lowcam/server",
+    "build": "npm run build -w @lowcam/web && npm run build -w @lowcam/server",
+    "start": "npm run start -w @lowcam/server",
+    "host": "npm run build && npm run start",
+    "test": "vitest run",
+    "test:e2e": "playwright test --trace off",
+    "test:perf": "tsx tests/performance/server-tick.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "assets:models": "python3 blender/build_all.py",
+    "assets:textures": "python3 tools/build_textures.py",
+    "assets:audio": "python3 tools/build_audio.py"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.18",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.79.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

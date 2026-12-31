@@ -1,0 +1,11 @@
+# LAN_ADDRESS is this computer's Wi-Fi address; the container cannot find it out by itself.
+#   LAN_ADDRESS=192.168.1.20 docker compose up --build
+services:
+  lowcam:
+    build: .
+    ports: ["${PORT:-2567}:${PORT:-2567}"]
+    environment:
+      PORT: ${PORT:-2567}
+      LAN_ADDRESS: ${LAN_ADDRESS:?set this to the Wi-Fi address of this computer}
+      MAX_PLAYERS: ${MAX_PLAYERS:-8}
+    restart: unless-stopped

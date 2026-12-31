@@ -1,0 +1,47 @@
+# Feature checklist
+
+`[x]` works and was checked, `[~]` partly, `[ ]` not done. "Dropped" follows from the decision to play on the same Wi-Fi only.
+
+## Player
+- [x] Walk, run, sprint, crouch, prone, jump, lean, stamina, acceleration, air control
+- [x] Bodycam: lens, sway, inertia, roll, shake, blur, colour fringe, grain, compression, exposure, vignette, each adjustable
+- [x] Keyboard, mouse, rebinding; touch with movable buttons
+- [~] Gamepad: written, never tried with a real one
+
+## Weapons
+- [x] 7 weapons in 6 classes: ammunition, tactical and empty reload, shell-by-shell loading, recoil, spread, range
+- [x] Attachments with trade-offs; finishes
+- [x] Muzzle flash, casings, tracers, impacts per surface, grenade
+- [ ] Simulated bullet flight (rifles and snipers are hitscan)
+
+## Multiplayer (same Wi-Fi)
+- [x] Host, list of open matches, codes, QR invite, lobby with teams and ready
+- [x] Host decides movement, hits, damage, ammunition, score; lag compensation; interest management
+- [x] Phones only: one phone hosts up to 8, joining by scanning two codes; works offline after the first visit
+- [ ] Rejoining a phone-hosted match without scanning again; handing the match to another phone
+- [x] Message validation, rate limits, 20 s reconnection
+- [ ] Dropped: public matchmaking, regions, cloud hosting, accounts, PostgreSQL
+
+## Modes and bots
+- [x] Team Deathmatch, Free For All, Search and Destroy, shooting range, private matches
+- [x] Bots: sight, hearing, memory, cover, call-outs, objectives, navigation, doors; three skill levels
+
+## World
+- [x] Five combat maps and the range; doors, breaking glass, light switches, pick-ups
+- [x] Baked light, sun shadows, fog, rain
+- [~] Death is an animation, not a ragdoll
+- [ ] Elevators
+
+## Sound
+- [x] Positional, distance, muffling behind walls, reverb zones, five volume controls
+- [~] Synthesised. Nobody has judged it by ear yet
+
+## Interface
+- [x] Menu, lobby, loadout, settings, profile, statistics, credits, HUD, death, results
+- [x] Levels, cosmetic unlocks, achievements, kept in the browser
+- [ ] Moving a profile to another device
+
+## Performance
+- [x] Quality presets, adaptive resolution, instancing, merged chunks, distance models, pooled effects
+- [ ] GPU texture compression (KTX2)
+- [ ] Frame rate measured on real graphics hardware

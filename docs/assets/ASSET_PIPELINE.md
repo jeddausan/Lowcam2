@@ -1,0 +1,35 @@
+# Asset pipeline
+
+No asset is downloaded. Everything in `apps/web/public/assets` is generated, so there is nothing to license.
+The fonts (Barlow Condensed, B612 Mono) come from npm under the SIL Open Font License.
+
+| Folder | Made by | Needs |
+| --- | --- | --- |
+| `models/*.glb` | `npm run assets:models` | Python with `bpy`, or `blender -b -P blender/build_all.py` |
+| `textures/*.webp` | `npm run assets:textures` | numpy, scipy, Pillow |
+| `audio/*` | `npm run assets:audio` | numpy, scipy, soundfile |
+| `maps/*.webp` | Pictures taken in the game | |
+
+## Models
+
+- `weapons.py`: weapons with separate moving parts (magazine, bolt), attachments, first-person hands
+- `props.py`: props, trees, vehicles with reduced versions for distance
+- `character.py`: the rigged operator with 17 joints and its animation clips
+- `lib.py`: mesh builder. Stops the build on missing UVs, missing materials, vertices without bone weights or
+  too many triangles
+
+Metres, Y up after export, -Z forward. Weapon origins sit at the grip; empties mark muzzle, sight, hands and rails.
+
+**Material names carry the material:** `<texture>:<hex tint>[:flag]`, for example `metal:33363a:gun`. The client
+builds the real material from the name (`web/rendering/materials.ts`), so models hold no textures.
+
+## Textures
+
+512 px tiling sets: `_a` colour, `_n` normal, `_r` roughness. Large stains and rust are added in the shader in
+world space, which is what hides the tiling.
+
+## Maps
+
+Maps are data in `packages/shared/src/maps`, built with `MapBuilder`. The same data makes the collision, the
+navigation mesh and the picture. Light is baked per vertex when a map is first opened and kept in IndexedDB.
+Raise `BAKE_VERSION` in `LightBaker.ts` after changing the baker.

@@ -1,0 +1,30 @@
+# Project status
+
+**Playable, first version.** Two browsers were tested in one match through the host.
+
+## Checked automatically
+- Unit, integration and server tests, including full bot matches on every map
+- Browser tests in Chromium: every menu, saved settings, shooting range, a match to its results, two browsers in one
+  match by invite link, two-finger touch control. Any console error fails them
+- Server: 12 players on the largest map take under 1 ms of the 33 ms available per tick (mean), about 28 kB/s per player
+
+- Phone-hosted match between two browser pages, with the real QR scanner on a simulated camera, and offline start
+
+## Not checked yet
+- **Phone hosting on real phones**: camera scanning, Wi-Fi behaviour, and whether a phone is fast enough to host
+- **Real devices.** Everything ran in Chromium on a machine without a graphics card. Frame rate, heat and feel on
+  real computers and phones are unknown
+- Safari and Firefox
+- A real Wi-Fi with several devices; the two test browsers ran on the host itself
+- Sound by ear, a real gamepad, the Docker image
+
+## Known limits
+- Headshots and body shots use capsules, not the exact model
+- "Late packets" replaces packet loss in the network display, because WebSocket repeats lost data
+- Bots often settle a Search and Destroy round by fighting; roughly one round in five sees the charge planted
+- First visit downloads about 13 MB and lights the map, later visits use stored light
+
+## Next
+1. Play on real devices and tune recoil, sensitivity and quality presets
+2. Judge and rework the sounds
+3. Ragdolls, KTX2 textures

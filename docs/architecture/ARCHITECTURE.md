@@ -1,0 +1,78 @@
+# LOWCAM architecture
+
+## Shape of the system
+
+```
+ host computer on the Wi-Fi                      any phone / laptop on the same Wi-Fi
+┌───────────────────────────────┐               ┌──────────────────────────────────┐
+│ apps/server (Node)            │  HTTP: page   │ apps/web (browser)               │
+│  · serves the built client    │ ────────────▶ │  · Three.js renderer             │
+│  · Colyseus rooms             │  WebSocket    │  · React menus and HUD           │
+│  · Match (packages/shared)    │ ◀──────────▶  │  · prediction (packages/shared)  │
+└───────────────────────────────┘               └──────────────────────────────────┘
+```
+
+**Same-Wi-Fi only.** This is a product decision made by the project owner. There is no
+cloud server, no public matchmaking and no account database. One computer runs the host;
+the server refuses non-private source addresses (`apps/server/src/security`).
+
+| Original brief | Now | Why |
+| --- | --- | --- |
+| Public matchmaking, regions | List of open matches on the host + room codes | Everyone is on one network |
+| PostgreSQL, Prisma, accounts | Profile and statistics in IndexedDB on each device | Nothing central to log in to |
+| Cloudflare/Vercel + game host | One `npm run host` process (or Docker) | Same reason |
+
+## One simulation, three users
+
+`packages/shared` contains the entire game simulation with no DOM, Three.js or network code:
+
+1. **Server** – `MatchRoom` feeds client commands into a `Match` and sends out snapshots.
+2. **Offline** – `LocalSession` runs the very same `Match` inside the browser, for training and bot games.
+3. **Prediction** – the client runs `stepPlayer` (movement *and* weapon handling) on its own commands.
+
+There is therefore no "offline version" of a rule that could drift from the server version.
+
+## Networking
+
+- The client creates 60 commands per second (buttons, move axes, view angles). It never sends
+  positions, hits, ammunition or scores.
+- The server ticks at 30 Hz, consumes commands against a **time budget** (more than 60 per second
+  gains nothing) and replies with one snapshot per tick, per client.
+- **Reconciliation:** a snapshot carries the full state of the receiving player and the last
+  command applied. The client rewinds to it and replays newer commands.
+- **Interpolation:** other players are drawn ~100 ms in the past.
+- **Lag compensation:** each command says which server time the shooter was looking at. The
+  server clamps it to 400 ms and rewinds hitboxes to that time from its own history.
+- **Interest management:** enemies that are neither near nor possibly visible are left out of the
+  snapshot, which saves bandwidth and starves wallhacks.
+- Validation: Zod/number-range checks on every message, a message rate limit, and reconnection
+  tokens (Colyseus) with a 20 s grace period.
+
+## Phones without a computer
+
+`shared/simulation/lobby.ts` (`MatchHost`) owns lobby, validation and the match clock. Two carriers use it:
+
+| Host | Carrier | Joining |
+| --- | --- | --- |
+| Computer | `MatchRoom`, Colyseus over WebSocket | Address or QR code |
+| Phone | `web/networking/phone.ts`, WebRTC data channels | Two QR codes, invitation and reply |
+
+WebRTC normally needs a signalling server to introduce two devices. Here the QR codes do that (`signal.ts`): they hold
+only credentials, a certificate fingerprint and **private** addresses, and the session description is rebuilt from
+checked fields. There is no STUN or TURN server, so devices cannot find each other outside their network. The hosting
+player is trusted by the others, as with every game hosted by a player.
+
+## Key modules
+
+| Module | Responsibility |
+| --- | --- |
+| `shared/world` | Rapier world, doors, glass, raycasts, navmesh |
+| `shared/maps` | `MapBuilder` and the maps as data |
+| `shared/simulation` | `stepPlayer`, weapon state machine, hitboxes, `Match`, mode rules |
+| `shared/ai` | Perception and the bot state machine |
+| `web/rendering` | Renderer, bodycam post-process, light baker, materials |
+| `web/environment` | Turns a `MapDef` into merged, chunked, instanced geometry |
+| `web/gameplay` | `Game`: prediction, interpolation, effects, frame loop |
+
+Physics: Rapier drives the character controller, all raycasts and cosmetic debris. Player hitboxes
+are analytic capsules, because rewinding them through time is then a pure function.

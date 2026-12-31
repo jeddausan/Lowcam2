@@ -1,0 +1,115 @@
+import { DEFAULT_SETTINGS, type LobbyEntry, type MatchResult, type MatchSettings, initPhysics } from '@lowcam/shared'
+import { audio } from '../audio/AudioEngine'
+import { Store } from '../core/store'
+import { answerInvite, PhoneHost, type Joining } from '../networking/phone'
+import { LocalSession, NetRoom, type Session } from '../networking/session'
+import { applyResult, type Reward } from '../settings/progress'
+import { isTouch, levelOf, profile } from '../settings/settings'
+
+export type Screen = 'home' | 'play' | 'multiplayer' | 'lobby' | 'loadout' | 'settings' | 'profile' | 'stats' | 'credits' | 'game'
+interface AppState {
+  screen: Screen; busy: string; error: string; session: Session | null; room: NetRoom | null; run: number; joinCode: string
+  /** An invitation from a phone that hosts, and the reply to show it. */
+  invite: string; reply: string
+  outcome: { result: MatchResult; nid: number; reward: Reward | null } | null
+  setup: MatchSettings
+}
+export const app = new Store<AppState>({
+  screen: 'home', busy: '', error: '', session: null, room: null, run: 0, joinCode: new URLSearchParams(location.search).get('join')?.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) ?? '',
+  invite: '', reply: '', outcome: null, setup: { ...DEFAULT_SETTINGS, bots: 7 },
+})
+if (app.value.joinCode) app.value.screen = 'multiplayer'
+/** Invitations travel behind the # of the address, so they never reach the web server. */
+const readInvite = () => {
+  const m = /[#&]j=([\w-]+)/.exec(location.hash)
+  if (!m) return
+  history.replaceState(null, '', location.pathname + location.search + location.hash.replace(/&?j=[\w-]+/, '').replace(/^#$/, ''))
+  if (app.value.session || app.value.room) return
+  app.set({ invite: m[1]!, reply: '', error: '', screen: 'multiplayer' })
+}
+readInvite()
+window.addEventListener('hashchange', readInvite)
+
+export const go = (screen: Screen) => { audio.ui('ui_click', 0.5); app.set({ screen, error: '' }) }
+const fail = (e: unknown) => app.set({ busy: '', error: e instanceof Error ? e.message : 'Something went wrong.' })
+
+/** Phones: hide the browser bars and hold the picture sideways where that is allowed. */
+export const goFullscreen = async () => {
+  if (!isTouch || document.fullscreenElement) return
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+    await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')
+  } catch { /* Safari on iPhone has neither */ }
+}
+const launch = (session: Session) => { app.set({ screen: 'game', session, busy: '', error: '', outcome: null, run: app.value.run + 1 }) }
+
+export const startLocal = async (s: MatchSettings) => {
+  audio.unlock()
+  void goFullscreen()
+  app.set({ busy: 'Setting up', error: '' })
+  try {
+    await initPhysics()
+    const p = profile.value
+    launch(await LocalSession.start(s, p.name, p.loadout, levelOf(p.xp)))
+  } catch (e) { console.error(e); fail(e) }
+}
+export const startTraining = () => startLocal({ ...DEFAULT_SETTINGS, mode: 'training', map: 'range', bots: 0, maxPlayers: 2 })
+
+const enter = (room: NetRoom) => {
+  room.onStart = () => launch(room)
+  room.onEnded = () => { if (app.value.room === room) app.set({ screen: 'lobby', session: null, outcome: null }) }
+  room.onGone = (why) => { if (app.value.room === room) app.set({ screen: 'multiplayer', session: null, room: null, outcome: null, busy: '', error: why }) }
+  app.set({ room, busy: '', error: '', screen: 'lobby', joinCode: '', invite: '', reply: '' })
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash)
+  if (room.nid) launch(room)
+}
+const net = async (what: string, open: (name: string, level: number) => Promise<NetRoom>) => {
+  audio.unlock()
+  void goFullscreen()
+  app.set({ busy: what, error: '' })
+  try { const p = profile.value; enter(await open(p.name, levelOf(p.xp))) } catch (e) { fail(e) }
+}
+export const hostMatch = (s: MatchSettings) => net('Opening the match', (n, l) => NetRoom.create(n, profile.value.loadout, l, s))
+export const joinMatch = (e: LobbyEntry) => net('Joining', (n, l) => NetRoom.join(e.roomId, n, profile.value.loadout, l))
+export const joinByCode = (c: string) => net('Joining', (n, l) => NetRoom.joinCode(c, n, profile.value.loadout, l))
+
+export const hostOnPhone = (s: MatchSettings) => net('Opening the match', (name, level) => PhoneHost.create(s, { name, loadout: profile.value.loadout, level }))
+let joining: Joining | null = null
+export const joinInvite = async (text: string) => {
+  audio.unlock()
+  app.set({ busy: 'Preparing the reply', error: '' })
+  let mine: Joining | null = null
+  try {
+    joining?.cancel()
+    const p = profile.value
+    mine = joining = await answerInvite(text, { name: p.name, loadout: p.loadout, level: levelOf(p.xp) })
+    app.set({ busy: '', invite: '', reply: mine.reply })
+    const room = await mine.room
+    if (joining !== mine) { room.leave(); return }
+    joining = null
+    enter(room)
+  } catch (e) { if (joining === mine) { joining = null; app.set({ reply: '', invite: '' }); fail(e) } }
+}
+export const cancelJoin = () => { joining?.cancel(); joining = null; app.set({ invite: '', reply: '', busy: '', error: '', screen: 'home' }) }
+
+// A phone that hosts or plays must not switch its screen off
+let lock: WakeLockSentinel | null = null
+const holdScreen = async () => {
+  const want = !!(app.value.session || app.value.room || app.value.reply) && !document.hidden
+  if (!want) { void lock?.release().catch(() => {}); lock = null; return }
+  if (lock && !lock.released) return
+  try { lock = await navigator.wakeLock?.request('screen') ?? null } catch { lock = null }
+}
+app.subscribe(() => void holdScreen())
+document.addEventListener('visibilitychange', () => void holdScreen())
+
+export const onResult = (result: MatchResult, nid: number) => app.set({ outcome: { result, nid, reward: applyResult(result, nid) } })
+/** Leaves the running match, and the lobby with it when playing online. */
+export const leaveMatch = () => {
+  const { session, room } = app.value
+  session?.leave()
+  app.set({ session: null, room: null, outcome: null, screen: room ? 'multiplayer' : 'home' })
+}
+export const leaveLobby = () => { app.value.room?.leave(); app.set({ room: null, session: null, screen: 'multiplayer' }) }
+export const rematch = () => { const s = app.value.session; if (!s || s.kind !== 'local') return; s.leave(); void startLocal(s.settings) }
+export const crash = (msg: string) => { const { session } = app.value; session?.leave(); app.set({ session: null, room: null, outcome: null, screen: 'home', error: msg }) }
