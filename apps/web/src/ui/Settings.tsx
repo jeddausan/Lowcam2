@@ -4,7 +4,7 @@ import { useStore } from '../core/store'
 import { ACTION_LABEL, DEFAULT_KEYS, defaults, isTouch, settings, TOUCH_PRESETS, type Action, type Settings } from '../settings/settings'
 import { app } from './app'
 import { Button, Choice, Page, Row, Slider, Toggle } from './controls'
-import { TouchEditor } from './Touch'
+import { LAYOUTS, TouchEditor } from './Touch'
 
 const TABS = ['Graphics', 'Bodycam', 'Controls', 'Touch', 'Sound', 'Network'] as const
 const keyName = (c: string) => c.replace(/^Key|^Digit/, '').replace(/^Arrow/, 'Arrow ').replace(/(Left|Right)$/, (m) => ` ${m.toLowerCase()}`).trim()
@@ -37,7 +37,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
   const room = useStore(app, (a) => a.room)
   const [link, setLink] = useState({ state: 'ok', ping: 0, late: 0 })
   useEffect(() => { if (tab !== 'Network' || !room) return; const t = setInterval(() => setLink(room.link()), 500); return () => clearInterval(t) }, [tab, room])
-  if (edit) return <TouchEditor onDone={() => setEdit(false)} />
+  if (edit) return <TouchEditor live={inGame} onDone={() => setEdit(false)} />
   const cam: [keyof Settings['bodycam'], string, string][] = [
     ['inertia', 'Camera lag', 'How far the camera trails behind the weapon'], ['sway', 'Body movement', 'Steps, breathing and sprinting'], ['roll', 'Tilt', 'Leaning into turns and strafes'], ['shake', 'Impact shake', ''],
     ['distortion', 'Lens distortion', ''], ['chroma', 'Colour fringing', ''], ['blur', 'Motion blur', ''], ['vignette', 'Dark edges', ''], ['grain', 'Film grain', ''], ['compression', 'Compression artefacts', ''], ['exposure', 'Automatic exposure', 'Adapts between dark rooms and daylight'], ['overlay', 'Recording overlay', ''],
@@ -74,7 +74,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
           <Slider label="Stick sensitivity" hint="Higher needs less thumb travel" value={s.touch.stick} min={0.6} max={1.8} format={(v) => v.toFixed(2)} onChange={(v) => set((d) => { d.touch.stick = v })} />
           <Slider label="Button size" value={s.touch.size} min={0.7} max={1.5} onChange={(v) => set((d) => { d.touch.size = v })} />
           <Slider label="Button opacity" value={s.touch.opacity} min={0.15} max={1} onChange={(v) => set((d) => { d.touch.opacity = v })} />
-          <Row label="Layout" hint="Start from a preset, then move single buttons"><div className="choice">{(['default', 'claw', 'compact'] as const).map((k) => <button type="button" key={k} className={JSON.stringify(TOUCH_PRESETS[k]) === JSON.stringify(s.touch.layout) ? 'on' : ''} onClick={() => set((d) => { d.touch.layout = structuredClone(TOUCH_PRESETS[k]) })}>{{ default: 'Two thumbs', claw: 'Claw', compact: 'Small hands' }[k]}</button>)}</div></Row>
+          <Row label="Layout" hint="Start from a preset, then move single buttons"><div className="choice">{LAYOUTS.map(([k, n]) => <button type="button" key={k} className={JSON.stringify(TOUCH_PRESETS[k]) === JSON.stringify(s.touch.layout) ? 'on' : ''} onClick={() => set((d) => { d.touch.layout = structuredClone(TOUCH_PRESETS[k]) })}>{n}</button>)}</div></Row>
           <div className="row-end"><Button onClick={() => setEdit(true)}>Move buttons</Button></div>
           {!isTouch && <p className="note">These apply to phones and tablets.</p>}
         </>}

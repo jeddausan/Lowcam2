@@ -4,7 +4,7 @@ import { get, set } from 'idb-keyval'
 export type Quality = 'low' | 'medium' | 'high'
 export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'walk' | 'jump' | 'crouch' | 'prone' | 'leanLeft' | 'leanRight' | 'reload' | 'use' | 'grenade' | 'light' | 'primary' | 'sidearm' | 'scores'
 export type TouchButton = 'fire' | 'aim' | 'reload' | 'jump' | 'crouch' | 'sprint' | 'swap' | 'use' | 'grenade' | 'light' | 'fire2'
-export interface TouchPos { x: number; y: number }
+export interface TouchPos { x: number; y: number; /** Own size of this button, 1 = normal. */ s?: number }
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', walk: 'AltLeft', jump: 'Space', crouch: 'KeyC', prone: 'KeyZ', leanLeft: 'KeyQ', leanRight: 'KeyE',
@@ -16,11 +16,14 @@ export const ACTION_LABEL: Record<Action, string> = {
 }
 export const ACTION_BTN: Partial<Record<Action, number>> = { sprint: Btn.SPRINT, walk: Btn.WALK, jump: Btn.JUMP, leanLeft: Btn.LEAN_L, leanRight: Btn.LEAN_R, reload: Btn.RELOAD, use: Btn.USE, grenade: Btn.GRENADE, light: Btn.LIGHT }
 
+/** Diameter as a fraction of the screen height. */
+export const touchSize = (b: TouchButton) => ({ fire: 0.21, fire2: 0.16, aim: 0.155, use: 0.15, swap: 0.12 } as Partial<Record<TouchButton, number>>)[b] ?? 0.13
 /** Button centres as fractions of the screen, measured from the bottom right corner in units of screen height. */
-export const TOUCH_PRESETS: Record<'default' | 'claw' | 'compact', Record<TouchButton, TouchPos>> = {
+export const TOUCH_PRESETS: Record<'default' | 'four' | 'compact', Record<TouchButton, TouchPos>> = {
   default: { fire: { x: 0.24, y: 0.32 }, aim: { x: 0.47, y: 0.2 }, reload: { x: 0.45, y: 0.44 }, jump: { x: 0.11, y: 0.55 }, crouch: { x: 0.11, y: 0.13 }, sprint: { x: 0.29, y: 0.58 }, swap: { x: 0.65, y: 0.1 }, use: { x: 0.62, y: 0.58 }, grenade: { x: 0.45, y: 0.66 }, light: { x: 0.28, y: 0.76 }, fire2: { x: 1.62, y: 0.72 } },
-  claw: { fire: { x: 0.2, y: 0.76 }, aim: { x: 0.2, y: 0.5 }, reload: { x: 0.42, y: 0.8 }, jump: { x: 0.12, y: 0.3 }, crouch: { x: 0.12, y: 0.12 }, sprint: { x: 0.32, y: 0.32 }, swap: { x: 0.52, y: 0.1 }, use: { x: 0.6, y: 0.62 }, grenade: { x: 0.44, y: 0.58 }, light: { x: 0.62, y: 0.82 }, fire2: { x: 1.62, y: 0.76 } },
-  compact: { fire: { x: 0.18, y: 0.24 }, aim: { x: 0.36, y: 0.14 }, reload: { x: 0.37, y: 0.34 }, jump: { x: 0.09, y: 0.43 }, crouch: { x: 0.24, y: 0.08 }, sprint: { x: 0.24, y: 0.46 }, swap: { x: 0.52, y: 0.09 }, use: { x: 0.52, y: 0.42 }, grenade: { x: 0.38, y: 0.53 }, light: { x: 0.22, y: 0.63 }, fire2: { x: 1.66, y: 0.62 } },
+  // Thumbs move and look, index fingers rest on the upper corners: fire left and right, aim, grenade
+  four: { fire: { x: 0.17, y: 0.7 }, aim: { x: 0.4, y: 0.72 }, reload: { x: 0.33, y: 0.12 }, jump: { x: 0.12, y: 0.34 }, crouch: { x: 0.12, y: 0.12 }, sprint: { x: 0.33, y: 0.33 }, swap: { x: 0.52, y: 0.1 }, use: { x: 0.56, y: 0.48 }, grenade: { x: 1.4, y: 0.76 }, light: { x: 0.6, y: 0.72 }, fire2: { x: 1.62, y: 0.72 } },
+  compact: { fire: { x: 0.18, y: 0.24 }, aim: { x: 0.36, y: 0.14 }, reload: { x: 0.37, y: 0.34 }, jump: { x: 0.09, y: 0.43 }, crouch: { x: 0.215, y: 0.07 }, sprint: { x: 0.24, y: 0.46 }, swap: { x: 0.52, y: 0.09 }, use: { x: 0.52, y: 0.42 }, grenade: { x: 0.38, y: 0.53 }, light: { x: 0.22, y: 0.63 }, fire2: { x: 1.66, y: 0.62 } },
 }
 
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches

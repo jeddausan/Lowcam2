@@ -221,7 +221,7 @@ export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorl
     p.stamina = Math.max(0, p.stamina - MOVE.staminaJump)
     snap = false
     sink.jump?.()
-  } else if (p.grounded) p.vy = -1.5
+  } else if (p.grounded) p.vy = 0 // Snapping keeps the feet down. Any push into the floor costs way uphill and makes single steps fail
   else p.vy -= MOVE.gravity * dt
 
   const ox = p.x, oy = p.y, oz = p.z, vy = p.vy
@@ -229,7 +229,8 @@ export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorl
   p.grounded = phys.move(p, p.h, p.vx * dt, p.vy * dt, p.vz * dt, snap)
   // Velocity follows what the world allowed, so running into a wall does not store speed.
   const rx = (p.x - ox) / dt, rz = (p.z - oz) / dt
-  if (Math.hypot(rx, rz) < Math.hypot(p.vx, p.vz) * 0.7) { p.vx = rx; p.vz = rz }
+  // The climbed height counts as distance too: a staircase is not a wall.
+  if (Math.hypot(rx, rz, p.grounded ? (p.y - oy) / dt : 0) < Math.hypot(p.vx, p.vz) * 0.6) { p.vx = rx; p.vz = rz }
   if (p.vy > 0 && p.y - oy < p.vy * dt * 0.2) p.vy = 0
   if (p.grounded && !was && p.airTime > 0.12) sink.land?.(-vy)
   if (p.grounded) { p.airTime = 0; if (p.vy < 0) p.vy = 0 } else p.airTime += dt

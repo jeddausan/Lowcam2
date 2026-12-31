@@ -663,7 +663,7 @@ export class Game {
       hp: Math.ceil(v.hp), alive: v.alive, stamina: Math.round(v.stamina * 50) / 50, stance: v.stance, weapon: w.name, mag: slot.mag, reserve: slot.reserve, cap: resolveWeapon(slot.id, slot.attach).mag, nades: v.nades, light: v.light, hasLight: slot.attach.includes('flashlight'),
       reloading: v.act === Act.RELOAD ? Math.round(clamp(v.actT / v.actDur, 0.01, 1) * 40) / 40 : 0, shells: w.shellReload, slot: v.cur + 1,
       phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
-      use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores,
+      use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores || this.input.scoresOpen,
       ...(ps.hits !== pr.hits || ps.shots !== pr.shots || ps.last !== pr.last ? { range: { ...ps } } : {}),
     })
   }

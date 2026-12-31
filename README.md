@@ -16,6 +16,8 @@ No computer is needed. Open the game's web page on each phone; after the first v
   phone's camera. Up to 8 players.
 
 The page must come over `https`, see [publishing the page](docs/deployment/DEPLOYMENT.md#phones-only).
+The touch layout comes as *2 thumbs* and *4 fingers*, and all fingers work at the same time.
+Tap *Menu → Edit controls* during a match to move and resize the touch buttons.
 Add it to the home screen for a full screen picture, which on iPhone is the only way to get one.
 
 ## Play with a computer as host
