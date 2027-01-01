@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { audio } from '../audio/AudioEngine'
 import { useStore } from '../core/store'
+import { keyName } from '../gameplay/tutorial'
 import { ACTION_LABEL, DEFAULT_KEYS, defaults, isTouch, settings, TOUCH_PRESETS, type Action, type GyroMode, type Settings } from '../settings/settings'
 import { allowGyro, hasGyro } from '../input/gyro'
 import { app } from './app'
@@ -8,7 +9,6 @@ import { Button, Choice, Page, Row, Slider, Toggle } from './controls'
 import { LAYOUTS, TouchEditor } from './Touch'
 
 const TABS = ['Graphics', 'Bodycam', 'Controls', 'Touch', 'Sound', 'Network'] as const
-const keyName = (c: string) => c.replace(/^Key|^Digit/, '').replace(/^Arrow/, 'Arrow ').replace(/(Left|Right)$/, (m) => ` ${m.toLowerCase()}`).trim()
 
 const KeyBind = ({ a }: { a: Action }) => {
   const code = useStore(settings, (s) => s.controls.keys[a])

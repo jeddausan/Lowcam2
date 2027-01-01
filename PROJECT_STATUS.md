@@ -32,10 +32,10 @@
 ## Known limits
 - Headshots and body shots use capsules, not the exact model
 - "Late packets" replaces packet loss in the network display, because WebSocket repeats lost data
-- Bots often settle a Search and Destroy round by fighting; roughly one round in five sees the charge planted
+- Bots often settle a Search and Destroy round by fighting; roughly one round in three sees the charge planted (70 of 200 measured)
 - First visit downloads about 13 MB and lights the map, later visits use stored light
 
 ## Next
 1. Play on real devices and tune recoil, sensitivity and quality presets
 2. Judge the recorded sounds and their balance by ear
-3. Ragdolls, KTX2 textures
+3. KTX2 textures

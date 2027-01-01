@@ -217,11 +217,34 @@ class SearchAndDestroy extends Rules {
   }
 }
 
+const PRACTICE_BACK = 6
 class Training extends Rules {
   readonly teams = false
   override readonly respawnDelay = 1
   override left = 0.5
-  protected live() { this.left = 0 }
+  private readonly at = { x: 0, y: 0, z: 0 }
+  /** Time until a planted practice charge is handed back. It never explodes. */
+  private back = 0
+  private atSite(p: MatchPlayer) { return this.match.map.sites.some((s) => distXZ(s, p.ps) < s.r && Math.abs(s.y - p.ps.y) < 1.6) }
+  override wantsUse(p: MatchPlayer) { return this.phase === 'live' && this.back <= 0 && this.atSite(p) }
+  protected live(dt: number) {
+    this.left = 0
+    this.back -= dt
+    for (const p of this.match.players.values()) {
+      if (!p.using || !p.ps.alive || Math.hypot(p.ps.vx, p.ps.vz) >= 0.6 || !this.wantsUse(p)) { p.useProgress = 0; continue }
+      p.useProgress += dt / PLANT_TIME
+      if (p.useProgress < 1) continue
+      p.useProgress = 0
+      this.back = PRACTICE_BACK
+      Object.assign(this.at, { x: p.ps.x, y: p.ps.y, z: p.ps.z })
+      this.match.emit({ e: 'bomb', what: 'plant', n: p.nid })
+    }
+  }
+  /** Everybody here carries a charge of their own. */
+  override state(v: MatchPlayer): ModeState {
+    const planted = this.back > 0
+    return { ...super.state(v), attackers: v.team, bomb: { state: planted ? 'planted' : 'carried', carrier: planted ? 0 : v.nid, ...this.at, left: Math.max(0, planted ? 30 : 0), site: planted ? 0 : -1 } }
+  }
 }
 
 export const createRules = (m: Match): Rules => new { tdm: TeamDeathmatch, ffa: FreeForAll, gun: GunGame, snd: SearchAndDestroy, training: Training }[m.settings.mode](m)

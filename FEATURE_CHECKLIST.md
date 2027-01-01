@@ -40,14 +40,17 @@
 - [ ] Dropped: public matchmaking, regions, cloud hosting, accounts, PostgreSQL
 
 ## Modes and bots
-- [x] Team Deathmatch, Free For All, Search and Destroy, shooting range, private matches
+- [x] Team Deathmatch, Free For All, Gun Game, Search and Destroy, shooting range, private matches
 - [x] Bots: sight, hearing, memory, cover, call-outs, objectives, navigation, doors; three skill levels
 
 ## World
 - [x] Five combat maps and the range; doors, breaking glass, light switches, pick-ups
 - [x] Baked light with bounced sunlight, sun shadows, fog that glows towards the sun, lamp halos and cones, rain
 - [x] Two picture styles: Clear (sharp, graded, default) and Bodycam (worn recorder), in Settings, Graphics
-- [~] Death is an animation, not a ragdoll
+- [x] Bodies fall by physics: pushed by the hit, stopped by floors, walls and stairs; the weapon drops
+- [x] Replay of the kill through the opponent's eyes, can be skipped or switched off
+- [x] Guide for new players on the range: look, walk, slide, aim, reload, grenade, plant
+- [x] Bots share out the sites, follow a team-mate, go around, guard the charge and line up grenades
 - [ ] Elevators
 
 ## Sound

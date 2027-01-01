@@ -21,6 +21,7 @@ import { COSTUMES, profile, settings, UNIFORMS, type Settings } from '../setting
 import { ViewModel } from '../weapons/ViewModel'
 import { hud, initialHud, live, markers, mapView, type FeedRow, type Marker } from './hud'
 import { KillLog } from './kills'
+import { PLANT_STEP, type Tutorial } from './tutorial'
 import { Eyes, Recorder, REPLAY_DELAY, type Clip } from './replay'
 
 interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; look: string; reloading: boolean; sliding: boolean }
@@ -66,6 +67,8 @@ export class Game {
   private deadYaw = 0
   private readonly kills = new KillLog()
   private spec = 0
+  /** Set on the range for players who want to be shown the controls. */
+  tutorial: Tutorial | null = null
   private readonly tape = new Recorder()
   /** The kill that is shown again: what to show, how far it is, and the eyes it is seen with. */
   private clip: (Clip & { at: number; eyes: Eyes }) | null = null
@@ -394,7 +397,7 @@ export class Game {
       case 'throw': break
       case 'bomb': {
         if (ev.what === 'take' && ev.n === me) this.banner('You have the charge', 'Plant it at site A or B')
-        if (ev.what === 'plant') { this.banner('Charge planted', hud.value.attacking ? 'Protect it' : 'Find it and defuse it'); audio.ui('radio', 0.7) }
+        if (ev.what === 'plant') { if (hud.value.mode !== 'training') this.banner('Charge planted', hud.value.attacking ? 'Protect it' : 'Find it and defuse it'); audio.ui('radio', 0.7) }
         if (ev.what === 'defuse') audio.ui('radio', 0.7)
         if (ev.what === 'plant' && this.last?.m.bomb) audio.play('plant', { at: this.last.m.bomb, gain: 0.9 })
         break
@@ -539,6 +542,7 @@ export class Game {
     if (v.stamina < 0.25 && Math.floor(this.now / 2.2) !== Math.floor((this.now - dt) / 2.2)) audio.play('breath', { bus: 'footsteps', gain: 0.5 })
     this.r.govern(real)
     this.r.render(this.now, this.showGun, this.sunlit)
+    this.tutorial?.update(dt, { p: this.pred, yaw: this.input.yaw, pitch: this.input.pitch, hits: this.rangeStats.hits, use: this.last?.use ?? 0, planted: this.last?.m.bomb?.state === 'planted' })
     this.updateHud(real, v, w, scoped || this.clipScoped, eye, dir)
     this.perf(real)
   }
@@ -822,7 +826,7 @@ export class Game {
     hud.set({
       hp: Math.ceil(v.hp), alive: v.alive, stamina: Math.round(v.stamina * 50) / 50, stance: v.stance, slide: v.slide > 0 ? 2 : canSlide(v) ? 1 : 0, weapon: w.name, mag: slot.mag, reserve: slot.reserve, cap: resolveWeapon(slot.id, slot.attach).mag, nades: v.nades, light: v.light, hasLight: slot.attach.includes('flashlight'),
       reloading: v.act === Act.RELOAD ? Math.round(clamp(v.actT / v.actDur, 0.01, 1) * 40) / 40 : 0, shells: w.shellReload, slot: v.cur + 1,
-      phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
+      phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: mode === 'snd' && s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
       use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores || this.input.scoresOpen, mapOpen: this.input.mapOpen,
       ...(ps.hits !== pr.hits || ps.shots !== pr.shots || ps.last !== pr.last ? { range: { ...ps } } : {}),
     })
@@ -866,6 +870,7 @@ export class Game {
       const facing = ((h.x - eye.x) * dir.x + (h.y - eye.y) * dir.y + (h.z - eye.z) * dir.z) / d
       put('p' + id, r.name, 'mate', h.x, h.y, h.z, d < 45 && facing > 0.8 && !hud.value.spectating && !this.clip)
     }
+    if (this.tutorial?.step === PLANT_STEP) for (const s of this.map.sites) put('s' + s.name, s.name, 'site', s.x, s.y + 1.7, s.z, this.last?.m.bomb?.state !== 'planted')
     if (hud.value.mode === 'snd') {
       const planted = this.last?.m.bomb?.state === 'planted'
       for (const s of this.map.sites) put('s' + s.name, s.name, 'site', s.x, s.y + 1.7, s.z, !planted)
@@ -876,6 +881,7 @@ export class Game {
 
   dispose() {
     this.stop = true
+    this.tutorial?.end()
     this.ghost?.dispose()
     cancelAnimationFrame(this.raf)
     this.r.gl.domElement.removeEventListener('webglcontextlost', this.onLost)
