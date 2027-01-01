@@ -5,6 +5,8 @@
 ## Player
 - [x] Walk, run, sprint, crouch, prone, jump, lean, slide, stamina, acceleration, air control
 - [x] Soldiers: slide, fall, hard landing, steps when turning on the spot, leaning into starts, stops and curves
+- [x] Walk, jog, run, sprint and crouched walk with feet fixed to the ground, one shared step clock, footstep sounds from the same clock
+- [x] Six costumes with camouflage and contact shadows, chosen in the loadout with a moving 3D preview
 - [x] Own weapon trails behind every change of speed and tips when sliding, jumping, landing and crouching
 - [x] Bodycam: lens, sway, inertia, roll, shake, blur, colour fringe, grain, compression, exposure, vignette, each adjustable
 - [x] Keyboard, mouse, rebinding; touch with movable buttons

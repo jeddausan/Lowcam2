@@ -33,6 +33,8 @@ def material(name):
 
 
 def rot(deg):
+    if isinstance(deg, Matrix):
+        return deg
     return Euler([math.radians(a) for a in deg], "XYZ").to_matrix()
 
 
@@ -206,9 +208,9 @@ def check(max_tris):
         raise SystemExit("Asset check failed:\n  " + "\n  ".join(bad))
 
 
-def export(name, anim=False):
+def export(name, anim=False, **more):
     OUT.mkdir(parents=True, exist_ok=True)
-    kw = dict(export_animations=anim, export_yup=True, export_apply=not anim, export_materials="EXPORT", export_normals=True, export_tangents=False)
+    kw = dict(export_animations=anim, export_yup=True, export_apply=not anim, export_materials="EXPORT", export_normals=True, export_tangents=False, **more)
     if anim:
         kw.update(export_animation_mode="ACTIONS", export_force_sampling=True, export_optimize_animation_size=True, export_def_bones=False)
     bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}.glb"), export_format="GLB", **kw)

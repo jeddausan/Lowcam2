@@ -113,7 +113,7 @@ export class Match {
     const free = BOT_NAMES.filter((n) => !used.has(n))
     const primary = PRIMARIES[Math.floor(Math.random() * PRIMARIES.length)]!
     const optic = primary === 'longbow' || primary === 'warden' ? 'scope4' : 'reddot'
-    const loadout: Loadout = { primary, attach: { [primary]: sanitizeAttachments(primary, [optic, Math.random() < 0.3 ? 'suppressor' : 'flashlight']) }, skin: Math.floor(Math.random() * 4), uniform: 0 }
+    const loadout: Loadout = { primary, attach: { [primary]: sanitizeAttachments(primary, [optic, Math.random() < 0.3 ? 'suppressor' : 'flashlight']) }, skin: Math.floor(Math.random() * 4), uniform: 0, costume: Math.floor(Math.random() * 6) }
     const p = this.addPlayer({ name: free[Math.floor(Math.random() * free.length)] ?? 'Bot', loadout, level: 1 + Math.floor(Math.random() * 20) }, new BotBrain(this.settings.botSkill))
     p.bot!.attach(this, p)
   }
@@ -493,7 +493,7 @@ export class Match {
 
   // ---- Output ---------------------------------------------------------------------------------
   private roster(): RosterRow[] {
-    return [...this.players.values()].map((p) => [p.nid, p.name, p.team, p.bot ? 1 : 0, p.kills, p.deaths, p.assists, p.ping, p.loadout.uniform, p.loadout.skin, p.level, p.connected ? 1 : 0])
+    return [...this.players.values()].map((p) => [p.nid, p.name, p.team, p.bot ? 1 : 0, p.kills, p.deaths, p.assists, p.ping, p.loadout.uniform, p.loadout.skin, p.level, p.connected ? 1 : 0, p.loadout.costume])
   }
   private rowOf(p: MatchPlayer, mate: boolean): RemoteRow {
     const s = p.ps, w = s.slots[s.cur as 0 | 1]

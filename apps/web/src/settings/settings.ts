@@ -97,6 +97,16 @@ export const SKINS = [
   { name: 'Service', level: 1, a: 0x4a4d50, b: null }, { name: 'Range tan', level: 2, a: 0x7d6e54, b: 0x8f8062 }, { name: 'Pine', level: 4, a: 0x43503f, b: 0x55624c }, { name: 'Bone', level: 7, a: 0xa8a598, b: 0xb7b4a6 },
   { name: 'Oxide', level: 10, a: 0x7a3f2c, b: 0x3a3533 }, { name: 'Harbour', level: 14, a: 0x3b566a, b: 0x4c6578 }, { name: 'Evidence', level: 18, a: 0xc99a2e, b: 0x2b2b2a }, { name: 'Ash', level: 24, a: 0x8a8d8f, b: 0x1e2021 },
 ] as const
+/** Gear sets of the soldier model, in the order of blender/character.py. Looks only: every costume has the same hit shape. */
+export const COSTUMES = [
+  { name: 'Rifleman', level: 1, camo: 'none', about: 'Helmet, goggles and plate carrier' },
+  { name: 'Scout', level: 1, camo: 'woodland', about: 'Bush hat, scarf and a light chest rig' },
+  { name: 'Contractor', level: 1, camo: 'none', about: 'Cap, sunglasses and headset' },
+  { name: 'Breacher', level: 4, camo: 'digital', about: 'Visor and heavy armour plates' },
+  { name: 'Hazard', level: 8, camo: 'none', about: 'Gas mask, hood and air tanks' },
+  { name: 'Marksman', level: 12, camo: 'woodland', about: 'Hooded cape of cloth strips' },
+] as const
+export type Camo = (typeof COSTUMES)[number]['camo']
 export const UNIFORMS = [
   { name: 'Issue', level: 1, c: null }, { name: 'Sand', level: 3, c: 0x857861 }, { name: 'Night', level: 6, c: 0x2c3036 }, { name: 'Forest', level: 9, c: 0x46503a }, { name: 'Slate', level: 13, c: 0x5b6670 }, { name: 'Rust', level: 20, c: 0x6b4636 },
 ] as const

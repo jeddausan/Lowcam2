@@ -16,6 +16,8 @@ fights are short.
 - **Reloads.** Magazine based. A tactical reload keeps the chambered round (+1); an empty reload is
   longer because the action has to be worked. The shotgun loads shell by shell and can be interrupted.
 - **Attachments trade.** Every attachment gives something and costs something.
+- **Costumes.** Rifleman, Scout and Contractor from the start, Breacher at level 4, Hazard at 8, Marksman at 12. Looks only:
+  every costume has the same hit shape. In team modes the clothes take the colour of the team.
 - **Progression is cosmetic.** Levels unlock weapon finishes and uniforms, never power.
 
 ## Modes

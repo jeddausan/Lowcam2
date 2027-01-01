@@ -35,6 +35,26 @@ test('settings, key bindings and loadout survive a reload', async ({ page }) => 
   await expect(page.getByRole('slider', { name: 'Field of view' })).toHaveValue('91')
 })
 
+test('a costume is chosen in the loadout, kept, and worn in the match', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Loadout' }).click()
+  await page.getByRole('tab', { name: 'Soldier' }).click()
+  await expect(page.getByRole('img', { name: 'Rifleman costume' }).locator('canvas')).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Breacher/ })).toBeDisabled()
+  await page.getByRole('radio', { name: /Scout/ }).click()
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.getByRole('img', { name: 'Scout costume' })).toBeVisible()
+  await page.waitForTimeout(500)
+  await page.reload()
+  await page.getByRole('button', { name: 'Loadout' }).click()
+  await page.getByRole('tab', { name: 'Soldier' }).click()
+  await expect(page.getByRole('radio', { name: /Scout/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Training' }).click()
+  await page.waitForFunction(() => window.lowcam?.hud.value.roster.length)
+  expect(await page.evaluate(() => window.lowcam.hud.value.roster[0]![12])).toBe(1)
+})
+
 test('the picture style is clear by default and can be switched during a match', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Settings' }).click()
