@@ -76,7 +76,7 @@ export class NetRoom implements Session {
   nid = 0
   onSnapshot: ((s: Snapshot) => void) | null = null
   readonly lobby = new Store<{ state: LobbyState | null }>({ state: null })
-  readonly sessionId: string
+  get sessionId() { return this.room.id }
   onStart: ((w: Welcome) => void) | null = null
   onEnded: (() => void) | null = null
   onGone: ((why: string) => void) | null = null
@@ -91,13 +91,18 @@ export class NetRoom implements Session {
 
   /** `phone` is set on the device whose browser runs the match for the others. */
   constructor(private readonly room: Link, readonly phone: PhoneHost | null = null) {
-    this.sessionId = room.id
-    room.on('lobby', (l) => this.lobby.set({ state: l as LobbyState }))
+    room.on('lobby', (l) => {
+      const state = l as LobbyState
+      this.lobby.set({ state })
+      // The match ended while the connection was down
+      if (this.nid && !state.playing) { this.nid = 0; this.lastAt = 0; this.onEnded?.() }
+    })
     room.on('welcome', (d) => {
-      const w = d as Welcome, again = this.nid === w.nid && this.onSnapshot
+      // The same seat in the same match goes on; anything else starts over
+      const w = d as Welcome, again = this.nid === w.nid && this.onSnapshot && w.settings.map === this.settings.map && w.t >= this.lastT - 1
       this.nid = w.nid
       this.settings = w.settings
-      if (!again) { this.early = []; this.onStart?.(w) }
+      if (!again) { this.early = []; this.onSnapshot = null; this.lastT = 0; this.onStart?.(w) }
     })
     room.on('s', (d) => {
       const s = d as Snapshot, now = performance.now()

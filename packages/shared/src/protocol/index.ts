@@ -33,7 +33,9 @@ export const MatchSettingsSchema = z.object({
   bots: z.number().int().min(0).max(11), botSkill: z.number().int().min(0).max(2),
   scoreLimit: z.number().int().min(1).max(100), minutes: z.number().int().min(2).max(30), friendlyFire: z.boolean(), open: z.boolean(),
 })
-export const JoinSchema = z.object({ v: z.literal(PROTOCOL_VERSION), name, loadout: LoadoutSchema, level: z.number().int().min(1).max(100).catch(1) })
+export const JoinSchema = z.object({ v: z.literal(PROTOCOL_VERSION), name, loadout: LoadoutSchema, level: z.number().int().min(1).max(100).catch(1),
+  /** Secret of this device for one match. Coming back with it gives the same seat and score. */
+  key: z.string().regex(/^[0-9a-f]{32}$/).optional() })
 export const CreateSchema = JoinSchema.extend({ settings: MatchSettingsSchema })
 export interface MatchSettings { mode: ModeId; map: MapId; maxPlayers: number; bots: number; botSkill: number; scoreLimit: number; minutes: number; friendlyFire: boolean; open: boolean }
 export const DEFAULT_SETTINGS: MatchSettings = { mode: 'tdm', map: 'industrial', maxPlayers: 8, bots: 4, botSkill: 1, scoreLimit: 30, minutes: 10, friendlyFire: false, open: true }

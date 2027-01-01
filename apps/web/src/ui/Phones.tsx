@@ -114,7 +114,7 @@ const Reply = ({ reply }: { reply: string }) => (
 export const PhoneMultiplayer = () => {
   const invite = useStore(app, (a) => a.invite), reply = useStore(app, (a) => a.reply), setup = useStore(app, (a) => a.setup)
   const [view, setView] = useState<'start' | 'create' | 'scan'>('start')
-  const link = useStore(app, (a) => a.joinCode)
+  const link = useStore(app, (a) => a.joinCode), rejoin = useStore(app, (a) => a.rejoin)
   const [code, setCode] = useState(link), [bad, setBad] = useState('')
   useEffect(() => { if (link) { setCode(link); setView('start') } }, [link])
   if (reply) return <Reply reply={reply} />
@@ -130,9 +130,9 @@ export const PhoneMultiplayer = () => {
         <NameField />
         <form className="join-code" onSubmit={(e) => { e.preventDefault(); if (isCode(code)) void joinOnline(code) }}>
           <label className="field"><span>Match code</span><input className="code" value={code} placeholder="ABC234" autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} /></label>
-          <button type="submit" className="btn main" disabled={!isCode(code)}>Join</button>
+          <button type="submit" className="btn main" disabled={!isCode(code)}>{rejoin && code === link ? 'Rejoin' : 'Join'}</button>
         </form>
-        <p className="note">Works from any Wi-Fi or mobile data.</p>
+        <p className="note">{rejoin && code === link ? 'You dropped out of this match. Your place and score are kept for two minutes.' : 'Works from any Wi-Fi or mobile data.'}</p>
         <div className="phone-choice"><Button kind={link ? 'plain' : 'main'} onClick={() => setView('create')}>{isTouch ? 'Host on this phone' : 'Host in this browser'}</Button><Button onClick={() => { setBad(''); setView('scan') }}>Join without internet</Button></div>
         <p className="note">The hosting device runs the match, so use the fastest one with the best connection and keep its screen on.</p>
       </div>

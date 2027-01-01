@@ -8,7 +8,11 @@ import { decodeSignal, encodeSignal, readSdp, writeSdp, type Signal } from './si
 /** Players in a match that runs in a browser, the hosting one included. */
 export const PHONE_MAX = 8
 const MAX_MESSAGE = 16_384, MAX_BUFFER = 400_000, GRACE_MS = 20_000
-interface Who { name: string; loadout: Loadout; level: number }
+/** How long the host keeps the seat of somebody whose connection dropped. */
+const HOLD_MS = 120_000
+interface Who { name: string; loadout: Loadout; level: number; key?: string }
+/** `away` is the timer that gives the seat up. */
+interface Seat { id: string; away: number; detach: () => void }
 
 // Pairing by two QR codes works without internet and only inside one network. With a match code, a STUN server tells
 // each device its public address, so that they can connect directly from different networks.
@@ -48,6 +52,7 @@ export class PhoneHost {
   private readonly open = new Map<string, { pc: RTCPeerConnection; ch: RTCDataChannel; used: boolean; online: boolean }>()
   private readonly live = new Map<string, { pc: RTCPeerConnection; ch: RTCDataChannel }>()
   private closed = false
+  private readonly seats = new Map<string, Seat>()
   private readonly timer: number
   private meeting: Rendezvous | null = null
   /** Offers made to guests who asked with the match code, so that a repeated question gets the same answer. */
@@ -83,7 +88,8 @@ export class PhoneHost {
     if (n.v !== PROTOCOL_VERSION) return no('version')
     let offer = this.asked.get(n.from)
     if (!offer) {
-      if (this.lobby.full) return no('full')
+      // Somebody may be coming back to a seat that is kept; the key decides that later
+      if (this.lobby.full && ![...this.seats.values()].some((s) => s.away)) return no('full')
       if (this.asked.size >= ONLINE_WAITING || !this.asks.take()) return no('busy')
       offer = this.invite(true)
       this.asked.set(n.from, offer)
@@ -97,7 +103,7 @@ export class PhoneHost {
 
   /** A fresh invitation. Each one admits a single device. */
   async invite(online = false): Promise<string> {
-    if (this.lobby.full) throw new Error('The match is full.')
+    if (this.lobby.full && !online) throw new Error('The match is full.')
     const pc = connection(online), ch = pc.createDataChannel('lowcam')
     await pc.setLocalDescription(await pc.createOffer())
     try {
@@ -121,15 +127,31 @@ export class PhoneHost {
     try { await o.pc.setRemoteDescription({ type: 'answer', sdp: writeSdp(s) }) } catch { o.pc.close(); this.open.delete(s.to!); throw new Error('That reply could not be read. Try again.') }
   }
   private watch(key: string, pc: RTCPeerConnection, ch: RTCDataChannel) {
-    // Known to both sides without another message
-    const id = key
-    let grace = 0, member = false, behind = false
-    const gone = () => {
+    // Somebody who comes back keeps the id of the first connection
+    let id = key, grace = 0, member = false, behind = false, secret = '', replaced = false
+    const leave = () => {
       clearTimeout(grace)
+      const s = this.seats.get(secret)
+      if (s) { clearTimeout(s.away); this.seats.delete(secret) }
       this.open.delete(key)
-      if (this.live.delete(id)) this.lobby.leave(id)
+      if (this.live.get(id)?.pc === pc) this.live.delete(id)
+      if (member && !replaced && !this.closed) this.lobby.leave(id)
       member = false
       pc.close()
+    }
+    /** The connection is gone for good, the player maybe not. */
+    const gone = () => {
+      const s = this.seats.get(secret)
+      if (!member || replaced || !s) return leave()
+      if (this.live.get(id)?.pc === pc) this.live.delete(id)
+      hold()
+      pc.close()
+    }
+    const hold = () => {
+      const s = this.seats.get(secret)
+      if (!s || s.away || this.closed) return
+      s.away = window.setTimeout(leave, HOLD_MS)
+      this.lobby.drop(id)
     }
     const peer: Peer = {
       id,
@@ -139,21 +161,29 @@ export class PhoneHost {
         if (behind) { behind = false; const p = this.lobby.match?.players; for (const q of p?.values() ?? []) q.needWorld = true }
         ch.send(JSON.stringify([type, data]))
       },
-      kick: () => { try { ch.send('["bye","The host removed you for sending invalid data."]') } catch { /* already closed */ } setTimeout(gone, 200) },
+      kick: () => { try { ch.send('["bye","The host removed you for sending invalid data."]') } catch { /* already closed */ } setTimeout(leave, 200) },
     }
     ch.onmessage = (e) => {
-      if (typeof e.data === 'string' && e.data.length > MAX_MESSAGE) return gone()
+      if (typeof e.data === 'string' && e.data.length > MAX_MESSAGE) return leave()
+      if (replaced) return
       const m = parse(e.data)
+      if (m?.[0] === 'quit') return leave()
       if (member) { this.lobby.message(id, m?.[0] ?? '', m?.[1]); return }
       const who = m?.[0] === 'join' ? JoinSchema.safeParse(m[1]) : null
-      if (!who?.success || this.lobby.full) {
+      const seat = who?.success && who.data.key ? this.seats.get(who.data.key) : undefined
+      if (!who?.success || (this.lobby.full && !seat)) {
         ch.send(JSON.stringify(['bye', who?.success ? 'That match is full.' : 'The two devices have different versions of the game. Reload both.']))
-        setTimeout(gone, 200)
+        setTimeout(leave, 200)
         return
       }
       member = true
+      secret = who.data.key ?? ''
       this.open.delete(key)
+      if (seat) { seat.detach(); clearTimeout(seat.away); id = seat.id }
+      if (secret) this.seats.set(secret, { id, away: 0, detach: () => { replaced = true; clearTimeout(grace); pc.close() } })
       this.live.set(id, { pc, ch })
+      ch.send(JSON.stringify(['seat', id]))
+      if (seat) { this.lobby.back(id, peer); return }
       this.lobby.join(peer, who.data)
       this.joined.set({ names: [...this.joined.value.names, who.data.name] })
     }
@@ -161,9 +191,10 @@ export class PhoneHost {
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState
       if (st === 'failed' || st === 'closed') return gone()
-      if (!member) return
-      if (st === 'disconnected') { this.lobby.drop(id); clearTimeout(grace); grace = window.setTimeout(gone, GRACE_MS) }
-      if (st === 'connected' && grace) { clearTimeout(grace); grace = 0; this.lobby.back(id) }
+      if (!member || replaced) return
+      const s = this.seats.get(secret)
+      if (st === 'disconnected') { if (s) hold(); else { this.lobby.drop(id); clearTimeout(grace); grace = window.setTimeout(leave, GRACE_MS) } }
+      if (st === 'connected' && (grace || s?.away)) { clearTimeout(grace); grace = 0; if (s) { clearTimeout(s.away); s.away = 0 } this.lobby.back(id) }
     }
   }
   close() {
@@ -171,6 +202,7 @@ export class PhoneHost {
     this.closed = true
     clearInterval(this.timer)
     this.meeting?.close()
+    for (const s of this.seats.values()) clearTimeout(s.away)
     for (const { ch } of this.live.values()) if (ch.readyState === 'open') ch.send('["bye","The host closed the match."]')
     const all = [...this.live.values(), ...this.open.values()]
     this.live.clear(); this.open.clear()
@@ -179,29 +211,78 @@ export class PhoneHost {
   }
 }
 
+/** One open connection to the host. */
+interface Conn { id: string; pc: RTCPeerConnection; ch: RTCDataChannel }
+/** Trying again will not help. */
+class Refused extends Error {}
+
+const RETRY_MS = 6000, GIVE_UP_MS = 110_000
+/** A guest's seat. With `redial` a lost connection is replaced by a new one and the game goes on. */
 class GuestLink extends BaseLink {
   private dead = false
-  constructor(id: string, private readonly pc: RTCPeerConnection, private readonly ch: RTCDataChannel) {
-    super(id)
-    let grace = 0
-    ch.onmessage = (e) => { const m = parse(e.data); if (!m) return; if (m[0] === 'bye') this.lost(String(m[1])); else this.receive(m[0], m[1]) }
-    ch.onclose = () => this.lost()
+  private dialing = false
+  private grace = 0
+  private pc!: RTCPeerConnection
+  private ch!: RTCDataChannel
+  constructor(c: Conn, private readonly who: Who, private readonly redial?: () => Promise<Conn>, private readonly onEnd: () => void = () => {}) { super(c.id); this.plug(c) }
+  private plug({ pc, ch }: Conn) {
+    this.pc = pc; this.ch = ch
+    ch.onmessage = (e) => {
+      const m = parse(e.data)
+      if (!m || this.pc !== pc) return
+      if (m[0] === 'bye') this.lost(String(m[1]))
+      else if (m[0] === 'seat') this.id = String(m[1])
+      else this.receive(m[0], m[1])
+    }
+    ch.onclose = () => this.broken(pc)
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState
-      if (s === 'failed') this.lost()
-      if (s === 'disconnected') { this.onState?.('reconnecting'); clearTimeout(grace); grace = window.setTimeout(() => this.lost(), GRACE_MS) }
-      if (s === 'connected') { clearTimeout(grace); this.onState?.('ok') }
+      if (this.pc !== pc || this.dead) return
+      if (s === 'failed') this.broken(pc)
+      if (s === 'disconnected') { this.onState?.('reconnecting'); clearTimeout(this.grace); this.grace = window.setTimeout(() => this.broken(pc), this.redial ? RETRY_MS : GRACE_MS) }
+      if (s === 'connected') { clearTimeout(this.grace); this.onState?.('ok') }
     }
+    ch.send(JSON.stringify(['join', { v: PROTOCOL_VERSION, ...this.who }]))
   }
-  private lost(why?: string) { if (this.dead) return; this.dead = true; this.pc.close(); this.onState?.('lost', why) }
+  private broken(pc: RTCPeerConnection) {
+    if (this.dead || this.pc !== pc || this.dialing) return
+    if (!this.redial) return this.lost()
+    clearTimeout(this.grace)
+    pc.close()
+    this.onState?.('reconnecting')
+    void this.again(this.redial)
+  }
+  private async again(redial: () => Promise<Conn>) {
+    this.dialing = true
+    const until = performance.now() + GIVE_UP_MS
+    while (!this.dead && performance.now() < until) {
+      try {
+        const c = await redial()
+        this.dialing = false
+        if (this.dead) { c.pc.close(); return }
+        this.plug(c)
+        this.onState?.('ok')
+        return
+      } catch (e) { if (e instanceof Refused) return this.lost(e.message) }
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+    this.lost()
+  }
+  private lost(why?: string) { if (this.dead) return; this.dead = true; clearTimeout(this.grace); this.pc.close(); this.onEnd(); this.onState?.('lost', why) }
   send(type: string, data: unknown) { if (this.ch.readyState === 'open') this.ch.send(JSON.stringify([type, data])) }
-  close() { this.dead = true; this.pc.close() }
+  close() {
+    if (this.dead) return
+    this.dead = true
+    clearTimeout(this.grace)
+    this.onEnd()
+    // Told apart from a dropped connection, so the host gives the seat to somebody else at once
+    this.send('quit', null)
+    setTimeout(() => this.pc.close(), 200)
+  }
 }
 
 const CONNECT_MS = 25_000, ANSWER_MS = 15_000, ASK_MS = 2500
-export interface Joining { reply: string; room: Promise<NetRoom>; cancel(): void }
-/** Answers an invitation. The host has to scan `reply` before `room` resolves. */
-export const answerInvite = async (text: string, who: Who, online = false): Promise<Joining> => {
+const answer = async (text: string, online: boolean) => {
   const offer = decodeSignal(text, online)
   if (!offer || offer.kind !== 'offer') throw new Error('That is not a LOWCAM invitation.')
   if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser cannot connect to other phones.')
@@ -213,26 +294,27 @@ export const answerInvite = async (text: string, who: Who, online = false): Prom
   let reply: string
   try { reply = encodeSignal(await localSignal(pc, 'answer', online, offer.ufrag)) } catch (e) { pc.close(); throw e }
   const timeout = new Promise<never>((_, no) => { timer = window.setTimeout(() => { if (!cancelled) { pc.close(); no(new Error(online ? 'These two networks do not allow a direct connection. Try another Wi-Fi, mobile data, or the hotspot of one phone.' : 'The host did not scan the reply in time.')) } }, online ? CONNECT_MS : 5 * 60_000) })
-  const room = Promise.race([channel, timeout]).then((ch) => {
-    clearTimeout(timer)
-    const link = new GuestLink(offer.ufrag, pc, ch), r = new NetRoom(link)
-    link.send('join', { v: PROTOCOL_VERSION, ...who })
-    return r
-  })
-  return { reply, room, cancel: () => { cancelled = true; clearTimeout(timer); pc.close() } }
+  const conn = Promise.race([channel, timeout]).then((ch): Conn => { clearTimeout(timer); return { id: offer.ufrag, pc, ch } })
+  return { reply, conn, cancel: () => { cancelled = true; clearTimeout(timer); pc.close() } }
+}
+export interface Joining { reply: string; room: Promise<NetRoom>; cancel(): void }
+/** Answers an invitation. The host has to scan `reply` before `room` resolves. */
+export const answerInvite = async (text: string, who: Who): Promise<Joining> => {
+  const a = await answer(text, false)
+  return { reply: a.reply, cancel: a.cancel, room: a.conn.then((c) => new NetRoom(new GuestLink(c, who))) }
 }
 
+const hex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
 const REFUSED: Record<Refusal, string> = { full: 'That match is full.', version: 'The two devices have different versions of the game. Close and open it again on both.', busy: 'The host is busy. Try again in a moment.' }
-/** Joins from anywhere with the match code. */
-export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => {
-  if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser cannot connect to other phones.')
-  const me = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+/** Finds the host that owns the code and connects to it. */
+const dial = async (code: string): Promise<Conn> => {
+  const me = hex(8)
   let resend: ReturnType<typeof setInterval> | undefined, heard: (offer: string) => void = () => {}, refuse: (e: Error) => void = () => {}
   const offer = new Promise<string>((ok, no) => { heard = ok; refuse = no })
   offer.catch(() => {})
   const meeting = await Rendezvous.open(code, (n) => {
     if (n.t === 'offer' && n.to === me) heard(n.s)
-    if (n.t === 'no' && n.to === me) refuse(new Error(REFUSED[n.why]))
+    if (n.t === 'no' && n.to === me) refuse(n.why === 'version' ? new Refused(REFUSED.version) : new Error(REFUSED[n.why]))
   })
   const ask = () => meeting.send({ t: 'hi', from: me, v: PROTOCOL_VERSION })
   const again = setInterval(ask, ASK_MS), late = setTimeout(() => refuse(new Error('No match with that code. The host has to keep the game open.')), ANSWER_MS)
@@ -240,11 +322,39 @@ export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => 
     ask()
     const text = await offer
     clearInterval(again); clearTimeout(late)
-    const j = await answerInvite(text, who, true)
+    const a = await answer(text, true)
     // Nobody confirms these messages; the host ignores a repeated one
-    const answer = () => meeting.send({ t: 'answer', from: me, s: j.reply })
-    answer()
-    resend = setInterval(answer, ASK_MS)
-    return await j.room
+    const reply = () => meeting.send({ t: 'answer', from: me, s: a.reply })
+    reply()
+    resend = setInterval(reply, ASK_MS)
+    return await a.conn
   } finally { clearInterval(resend); clearInterval(again); clearTimeout(late); meeting.close() }
+}
+
+// ---- Coming back after the page was closed or reloaded ------------------------------------------
+const SEAT = 'lowcam.seat'
+interface Saved { code: string; key: string; at: number }
+const saved = (): Saved | null => {
+  try {
+    const s = JSON.parse(localStorage.getItem(SEAT) ?? 'null') as Saved | null
+    return s && typeof s.code === 'string' && /^[0-9a-f]{32}$/.test(s.key) && Date.now() - s.at < HOLD_MS ? s : null
+  } catch { return null }
+}
+const save = (s: Saved | null) => { try { if (s) localStorage.setItem(SEAT, JSON.stringify(s)); else localStorage.removeItem(SEAT) } catch { /* private mode */ } }
+/** Code of a match this device was thrown out of a moment ago. */
+export const lastSeat = () => saved()?.code ?? ''
+const inUse = async (key: string) => !!(await navigator.locks?.query().catch(() => null))?.held?.some((l) => l.name === SEAT + key)
+
+/** Joins from anywhere with the match code. */
+export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => {
+  if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser cannot connect to other phones.')
+  const old = saved(), mine = old?.code === code && !(await inUse(old.key)) ? old.key : hex(16)
+  const c = await dial(code)
+  // A second tab of the same browser must not take this seat, so it is marked while the page lives
+  let release = () => {}
+  void navigator.locks?.request(SEAT + mine, () => new Promise<void>((r) => { release = r })).catch(() => {})
+  const keep = () => save({ code, key: mine, at: Date.now() })
+  keep()
+  const beat = setInterval(keep, 5000)
+  return new NetRoom(new GuestLink(c, { ...who, key: mine }, () => dial(code), () => { clearInterval(beat); release(); if (saved()?.key === mine) save(null) }))
 }

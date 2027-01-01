@@ -1,4 +1,4 @@
-import { expect, hud, open, playing, test } from './kit'
+import { expect, hud, lowQuality, open, playing, test } from './kit'
 
 test('touch: stick, look, fire and layout editor', async ({ page }) => {
   await open(page)
@@ -137,4 +137,32 @@ test('portrait asks to turn the phone', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 839 })
   await open(page)
   await expect(page.getByText('Turn your phone sideways')).toBeVisible()
+})
+
+test('the view slows down across a target, and not when the help is off', async ({ page }) => {
+  await open(page)
+  await lowQuality(page)
+  await page.getByRole('button', { name: 'Training' }).click()
+  await playing(page)
+  // Look just beside the nearest standing target, then drag the same distance with and without the help
+  const swipe = async (assist: number) => {
+    await page.evaluate((k) => {
+      const { game: G, input } = window.lowcam, g = G as unknown as { targets: { o: { position: { x: number; z: number } }; down: boolean }[] }
+      window.lowcam.settings.update((s) => { s.touch.assist = k })
+      const t = g.targets.filter((x) => !x.down).map((x) => x.o.position).sort((a, b) => Math.hypot(a.x - G.pred.x, a.z - G.pred.z) - Math.hypot(b.x - G.pred.x, b.z - G.pred.z))[0]!
+      input.yaw = Math.atan2(G.pred.x - t.x, G.pred.z - t.z); input.pitch = -0.04
+    }, assist)
+    await page.waitForTimeout(600)
+    const from = await page.evaluate(() => [window.lowcam.input.yaw, window.lowcam.input.drag] as const)
+    await page.evaluate(() => {
+      const el = document.querySelector('.touch')!, ev = (t: string, x: number) => el.dispatchEvent(new PointerEvent(t, { pointerId: 77, pointerType: 'touch', clientX: x, clientY: 150, bubbles: true, cancelable: true, button: 0 }))
+      el.setPointerCapture = () => {}
+      ev('pointerdown', 400); ev('pointermove', 403); ev('pointerup', 403)
+    })
+    return { drag: from[1], moved: Math.abs(from[0] - (await page.evaluate(() => window.lowcam.input.yaw))) }
+  }
+  const helped = await swipe(1), plain = await swipe(0)
+  expect(plain.drag).toBe(1)
+  expect(helped.drag).toBeLessThan(0.7)
+  expect(helped.moved).toBeLessThan(plain.moved * 0.8)
 })

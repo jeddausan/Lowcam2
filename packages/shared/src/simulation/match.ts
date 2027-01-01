@@ -12,12 +12,16 @@ import { createRules, type Rules } from './modes'
 import { rayHitTarget, TARGET_DOWN, targetUp } from './targets'
 import { RF, type GameEvent, type Impact, type MatchResult, type MatchSettings, type RemoteRow, type RosterRow, type Snapshot } from '../protocol'
 
+/** A dropped player stands in the match this long before leaving it until the connection is back. */
+export const AWAY_SECONDS = 4
 export const WPN_GRENADE = 100, WPN_BOMB = 101, WPN_FALL = 102
 
 interface PoseAt extends Pose { t: number }
 export interface MatchPlayer {
   nid: number; name: string; team: number; bot: BotBrain | null; ps: PlayerState
   loadout: Loadout; level: number; connected: boolean; ping: number
+  /** Seconds since the connection dropped. */
+  away: number
   kills: number; deaths: number; assists: number; shots: number; hits: number; headshots: number; damage: number; score: number
   queue: Cmd[]; budget: number; idle: number; ack: number; history: PoseAt[]
   respawnAt: number; protectedUntil: number; hurtBy: Map<number, number>
@@ -68,7 +72,7 @@ export class Match {
     const nid = this.nextNid++
     const loadout = o.loadout ?? DEFAULT_LOADOUT
     const p: MatchPlayer = {
-      nid, name: o.name, team: this.rules.teams ? (o.team ?? this.smallerTeam()) : nid, bot: brain, ps: this.freshState(loadout), loadout, level: o.level ?? 1, connected: true, ping: 0,
+      nid, name: o.name, team: this.rules.teams ? (o.team ?? this.smallerTeam()) : nid, bot: brain, ps: this.freshState(loadout), loadout, level: o.level ?? 1, connected: true, ping: 0, away: 0,
       kills: 0, deaths: 0, assists: 0, shots: 0, hits: 0, headshots: 0, damage: 0, score: 0, queue: [], budget: 0, idle: 0, ack: 0, history: [],
       respawnAt: 0, protectedUntil: 0, hurtBy: new Map(), using: false, useProgress: 0, events: [], needWorld: true, relevant: new Map(),
     }
@@ -85,6 +89,24 @@ export class Match {
     this.rules.onGone(p)
     this.players.delete(nid)
     this.rosterDirty = true
+  }
+  /** The connection is down. The seat and the score are kept; after a moment the body is taken out of the fight. */
+  lostTouch(nid: number) { const p = this.players.get(nid); if (p) { p.connected = false; this.rosterDirty = true } }
+  /** Back again, maybe with a reloaded page that counts its commands from the start. */
+  inTouch(nid: number) {
+    const p = this.players.get(nid)
+    if (!p) return
+    Object.assign(p, { connected: true, away: 0, ack: 0, queue: [], needWorld: true })
+    this.rosterDirty = true
+  }
+  private stepAway(p: MatchPlayer) {
+    p.away += TICK_DT
+    if (p.away < AWAY_SECONDS || !p.ps.alive) return
+    this.rules.onGone(p)
+    p.ps.alive = false
+    p.ps.vx = p.ps.vy = p.ps.vz = 0
+    p.useProgress = 0
+    p.respawnAt = this.rules.respawnDelay === null ? Infinity : this.time
   }
   private addBot() {
     const used = new Set([...this.players.values()].map((p) => p.name))
@@ -141,6 +163,7 @@ export class Match {
     while (this.noises.length && this.noises[0]!.t < this.time - 1) this.noises.shift()
 
     for (const p of this.players.values()) {
+      if (!p.connected) this.stepAway(p)
       if (p.bot) this.run(p, p.bot.update(TICK_DT), TICK_DT)
       else {
         // Commands are paid for with real time, so sending more of them does not make anyone faster.
@@ -160,7 +183,7 @@ export class Match {
         p.history.push({ t: this.time, x: p.ps.x, y: p.ps.y, z: p.ps.z, yaw: p.ps.yaw, h: p.ps.h, lean: p.ps.lean })
         if (p.history.length > TICK_RATE) p.history.shift()
         if (p.ps.y < -12) this.damage(p, null, 999, 'torso', WPN_FALL, p.ps)
-      } else if (this.time >= p.respawnAt && this.rules.canSpawn(p)) this.spawn(p)
+      } else if (p.connected && this.time >= p.respawnAt && this.rules.canSpawn(p)) this.spawn(p)
     }
     this.stepGrenades()
     this.stepPickups()

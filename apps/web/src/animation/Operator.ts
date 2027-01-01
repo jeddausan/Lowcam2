@@ -1,4 +1,4 @@
-import { AnimationMixer, Bone, Color, Group, Object3D, Quaternion, Vector3, type AnimationAction, type Mesh } from 'three'
+import { AnimationMixer, Bone, Color, Group, Object3D, Quaternion, Sphere, Vector3, type AnimationAction, type Mesh, type SkinnedMesh } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { Act, ATTACH_IDS, RF, WEAPONS, WEAPON_IDS, wrapAngle, type AttachId, type WeaponId } from '@lowcam/shared'
 import type { ModelSet } from '../core/assets'
@@ -41,7 +41,9 @@ export class Operator {
     this.root.add(this.body)
     this.body.traverse((o) => {
       if ((o as Bone).isBone) this.bone[o.name] = o as Bone
-      if ((o as Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false }
+      if ((o as Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true }
+      // Wide enough for every pose, lying down included, so that nobody disappears at the edge of the picture
+      if ((o as SkinnedMesh).isSkinnedMesh) (o as SkinnedMesh).boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 2.4)
     })
     this.setUniform(uniform)
     this.mixer = new AnimationMixer(this.body)
@@ -65,7 +67,7 @@ export class Operator {
     this.key = key
     this.weapon?.dispose()
     this.weapon = new WeaponModel(this.models, this.mats, id, attach, skin, this.probe)
-    this.weapon.root.traverse((o) => { o.castShadow = true; o.frustumCulled = false })
+    this.weapon.root.traverse((o) => { o.castShadow = this.mats.detailed })
     this.hold.add(this.weapon.root)
   }
   fire() { this.kick = 1 }

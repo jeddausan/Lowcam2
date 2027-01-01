@@ -9,6 +9,7 @@ import { BodycamRig } from '../camera/BodycamRig'
 import { nodeOf, type ModelSet } from '../core/assets'
 import { Effects } from '../environment/Effects'
 import { MapView } from '../environment/MapView'
+import { aimedAt, AimAssist, type Aimed, type AssistTarget } from '../input/assist'
 import type { Input } from '../input/Input'
 import { NetRoom, type Session } from '../networking/session'
 import { MaterialLib, switchedLights, type Probe } from '../rendering/materials'
@@ -39,6 +40,8 @@ export class Game {
   private readonly remotes = new Map<number, Remote>()
   private readonly late: { t: number; ev: GameEvent }[] = []
   private readonly rig = new BodycamRig()
+  private readonly assist = new AimAssist()
+  private cut = false
   private roster = new Map<number, RosterRow>()
   private grenadeBuf: { t: number; g: Snapshot['g'] }[] = []
   private last: Snapshot | null = null
@@ -262,6 +265,9 @@ export class Game {
     this.fx.casing(this.vm.ejectWorld, { x: d.x * k + this.pred.vx, y: d.y * k + 0.8, z: d.z * k + this.pred.vz })
   }
   private simulate(dt: number) {
+    // Without a host nothing that is done here would count
+    if (this.session.link().state !== 'ok') { this.cut = true; return }
+    if (this.cut) { this.cut = false; this.acc = 0; this.pending.length = 0; this.outbox = [] }
     this.acc = Math.min(this.acc + dt, 0.12)
     while (this.acc >= CMD_DT) {
       this.acc -= CMD_DT
@@ -441,6 +447,7 @@ export class Game {
     this.rig.update(this.r.camera, v, aim, w, s, dt, this.now, this.r.pass.blur)
     while (this.late.length && (this.late[0]!.t <= this.renderTime || this.late.length > 200)) this.event(this.late.shift()!.ev)
     this.updateRemotes(dt)
+    this.help(dt, v, aim)
     if (!v.alive) this.deathCam(dt)
 
     // Own footsteps, locked to the camera's step
@@ -557,6 +564,24 @@ export class Game {
       if (row[13] === Act.RELOAD && far < 14 && !r.reloading) audio.play('mag_out', { at: r.op.muzzle, bus: 'weapons', gain: 0.5, delay: 0.4 });
       r.reloading = row[13] === Act.RELOAD
     }
+  }
+
+  private help(dt: number, v: PlayerState, aim: { yaw: number; pitch: number }) {
+    const k = settings.value.touch.assist, t = this.input.touch
+    let found: Aimed | null = null
+    if (k > 0 && this.input.usingTouch && v.alive && v.sprint < 0.5) {
+      const eye = eyePos(v), list: AssistTarget[] = []
+      for (const [n, r] of this.remotes) {
+        const q = r.row
+        if (!q || !(q[10]! & RF.ALIVE) || (hud.value.teams && this.roster.get(n)?.[2] === this.team)) continue
+        list.push({ id: n, at: { x: q[1]!, y: q[2]! + q[6]! * 0.55, z: q[3]! }, half: q[6]! * 0.45 })
+      }
+      this.targets.forEach((o, i) => { if (!o.down) list.push({ id: -1 - i, at: { x: o.o.position.x, y: o.o.position.y + 1.1, z: o.o.position.z }, half: 0.7 }) })
+      found = aimedAt(eye, aim.yaw, aim.pitch, list, (p) => this.phys.los(eye, p))
+    }
+    const d = this.assist.update(found, k, t.looking || t.held.size > 0 || t.mx !== 0 || t.mz !== 0, dt)
+    this.input.drag = this.assist.drag
+    if (d.yaw || d.pitch) this.input.turn(d.yaw, d.pitch)
   }
 
   private deathCam(dt: number) {

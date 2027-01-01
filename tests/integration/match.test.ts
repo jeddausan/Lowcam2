@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { anglesTo, Btn, CmdBatch, COMBAT_MAPS, CreateSchema, DEFAULT_LOADOUT, DEFAULT_SETTINGS, eyePos, Match, MODES, MOVE, PROTOCOL_VERSION, TICK_RATE, type GameEvent, type MatchPlayer } from '@lowcam/shared'
+import { anglesTo, AWAY_SECONDS, Btn, CmdBatch, COMBAT_MAPS, CreateSchema, DEFAULT_LOADOUT, DEFAULT_SETTINGS, eyePos, Match, MODES, MOVE, PROTOCOL_VERSION, TICK_RATE, type GameEvent, type MatchPlayer } from '@lowcam/shared'
 import { BotBrain } from '../../packages/shared/src/ai/bot'
 import { cmd, init, settings } from '../unit/helpers'
 
@@ -23,6 +23,27 @@ const duel = (o = {}) => {
   step(m, 0.5)
   return { m, a, b, put, send }
 }
+
+describe('dropped players', () => {
+  it('leave the fight after a moment and come back with their score', () => {
+    const { m, a, b } = duel()
+    a.kills = 3
+    m.lostTouch(a.nid)
+    step(m, AWAY_SECONDS - 1)
+    expect(a.ps.alive).toBe(true)
+    step(m, 8)
+    expect(a.ps.alive).toBe(false)
+    expect([a.deaths, b.kills, ...m.rules.score]).toEqual([0, 0, 0, 0])
+    m.inTouch(a.nid)
+    step(m, 0.5)
+    expect([a.ps.alive, a.kills]).toEqual([true, 3])
+    // A reloaded page counts its commands from 1
+    const x = a.ps.x, z = a.ps.z
+    for (let i = 1; i < 60; i += 2) { m.input(a.nid, [cmd({ seq: i, mz: 1 }), cmd({ seq: i + 1, mz: 1 })]); step(m, 1 / 30) }
+    expect(Math.hypot(a.ps.x - x, a.ps.z - z)).toBeGreaterThan(0.4)
+    m.dispose()
+  })
+})
 
 describe('bot matches', () => {
   it.each(COMBAT_MAPS)('team deathmatch finishes on %s', (map) => {

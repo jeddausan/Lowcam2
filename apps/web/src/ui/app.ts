@@ -1,14 +1,17 @@
 import { DEFAULT_SETTINGS, type LobbyEntry, type MatchResult, type MatchSettings, initPhysics } from '@lowcam/shared'
 import { audio } from '../audio/AudioEngine'
 import { Store } from '../core/store'
-import { answerInvite, joinWithCode, PhoneHost, type Joining } from '../networking/phone'
+import { answerInvite, joinWithCode, lastSeat, PhoneHost, type Joining } from '../networking/phone'
+import { allowGyro } from '../input/gyro'
 import { LocalSession, NetRoom, type Session } from '../networking/session'
 import { applyResult, type Reward } from '../settings/progress'
-import { isTouch, levelOf, profile } from '../settings/settings'
+import { isTouch, levelOf, profile, settings } from '../settings/settings'
 
 export type Screen = 'home' | 'play' | 'multiplayer' | 'lobby' | 'loadout' | 'settings' | 'profile' | 'stats' | 'credits' | 'game'
 interface AppState {
   screen: Screen; busy: string; error: string; session: Session | null; room: NetRoom | null; run: number; joinCode: string
+  /** The match with `joinCode` is the one this device just dropped out of. */
+  rejoin: boolean
   /** An invitation from a phone that hosts, and the reply to show it. */
   invite: string; reply: string
   outcome: { result: MatchResult; nid: number; reward: Reward | null } | null
@@ -16,7 +19,7 @@ interface AppState {
 }
 export const app = new Store<AppState>({
   screen: 'home', busy: '', error: '', session: null, room: null, run: 0, joinCode: new URLSearchParams(location.search).get('join')?.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) ?? '',
-  invite: '', reply: '', outcome: null, setup: { ...DEFAULT_SETTINGS, bots: 7 },
+  rejoin: false, invite: '', reply: '', outcome: null, setup: { ...DEFAULT_SETTINGS, bots: 7 },
 })
 if (app.value.joinCode) app.value.screen = 'multiplayer'
 /** A link with a match code: #c=ABC234. */
@@ -25,7 +28,7 @@ const readCode = () => {
   if (!m) return
   history.replaceState(null, '', location.pathname + location.search + location.hash.replace(/&?c=[A-Za-z0-9]+/, '').replace(/^#&?$/, ''))
   if (app.value.session || app.value.room) return
-  app.set({ joinCode: m[1]!.toUpperCase(), invite: '', error: '', screen: 'multiplayer' })
+  app.set({ joinCode: m[1]!.toUpperCase(), rejoin: false, invite: '', error: '', screen: 'multiplayer' })
 }
 /** Invitations travel behind the # of the address, so they never reach the web server. */
 const readInvite = () => {
@@ -38,12 +41,16 @@ const readInvite = () => {
 const readLink = () => { readCode(); readInvite() }
 readLink()
 window.addEventListener('hashchange', readLink)
+// The page was closed or reloaded in the middle of a match: one tap brings the player back
+if (app.value.screen === 'home' && lastSeat()) app.set({ joinCode: lastSeat(), rejoin: true, screen: 'multiplayer' })
 
 export const go = (screen: Screen) => { audio.ui('ui_click', 0.5); app.set({ screen, error: '' }) }
 const fail = (e: unknown) => app.set({ busy: '', error: e instanceof Error ? e.message : 'Something went wrong.' })
 
 /** Phones: hide the browser bars and hold the picture sideways where that is allowed. */
 export const goFullscreen = async () => {
+  // iPhones only ask for the motion sensors after a tap, and every time the game is opened
+  if (settings.value.touch.gyro !== 'off') void allowGyro()
   if (!isTouch || document.fullscreenElement) return
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
@@ -68,7 +75,7 @@ const enter = (room: NetRoom) => {
   room.onStart = () => launch(room)
   room.onEnded = () => { if (app.value.room === room) app.set({ screen: 'lobby', session: null, outcome: null }) }
   room.onGone = (why) => { if (app.value.room === room) app.set({ screen: 'multiplayer', session: null, room: null, outcome: null, busy: '', error: why }) }
-  app.set({ room, busy: '', error: '', screen: 'lobby', joinCode: '', invite: '', reply: '' })
+  app.set({ room, busy: '', error: '', screen: 'lobby', joinCode: '', rejoin: false, invite: '', reply: '' })
   if (location.search) history.replaceState(null, '', location.pathname + location.hash)
   if (room.nid) launch(room)
 }

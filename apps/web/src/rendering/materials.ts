@@ -47,7 +47,7 @@ export class MaterialLib {
   private readonly mats = new Map<string, Material>()
   private readonly loader = new TextureLoader()
   private pending: Promise<unknown>[] = []
-  constructor(private readonly detailed: boolean, private readonly anisotropy: number) {}
+  constructor(readonly detailed: boolean, private readonly anisotropy: number) {}
 
   private texture(id: string, kind: 'a' | 'n' | 'r'): Texture {
     const key = `${id}_${kind}`
@@ -69,6 +69,22 @@ export class MaterialLib {
   /** Resolves when all textures requested so far have arrived. */
   async ready() { await Promise.all(this.pending); this.pending = [] }
 
+  /** Same look with the tint as a vertex colour, so that surfaces of every tint can share one mesh. */
+  tinted(spec: string, src: LightSource): { key: string; color: Color } {
+    const [id = 'concrete', , flag = ''] = spec.split(':')
+    if (flag === 'lamp' || flag === 'screen') return { key: spec, color: new Color(1, 1, 1) }
+    const own = this.get(spec, src) as MeshStandardMaterial, key = `${id}:tinted:${flag}`
+    if (!this.mats.has(`${key}|${src}`)) {
+      const m = own.clone()
+      m.onBeforeCompile = own.onBeforeCompile
+      m.customProgramCacheKey = own.customProgramCacheKey
+      m.color.set(1, 1, 1)
+      m.vertexColors = true
+      m.name = key
+      this.mats.set(`${key}|${src}`, m)
+    }
+    return { key, color: own.color }
+  }
   /** `spec` is `<texture>:<hex tint>[:flag]`, the naming used by the Blender scripts and the maps. */
   get(spec: string, src: LightSource, probe?: Probe): Material {
     const key = `${spec}|${src}`

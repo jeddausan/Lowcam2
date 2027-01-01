@@ -57,6 +57,54 @@ test('others join from anywhere with the match code', async ({ page, context, br
   expect(errors.flat()).toEqual([])
 })
 
+test('a dropped player comes back into the same match', async ({ page, context, browser }) => {
+  const meet = meetingPlace(), other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
+  await meet(context); await meet(other)
+  const guest = await other.newPage(), errors = watch(guest)
+  await Promise.all([page, guest].map((p) => open(p).then(() => lowQuality(p))))
+  await page.getByRole('button', { name: 'Multiplayer' }).click()
+  await page.getByRole('button', { name: /^Host/ }).click()
+  await page.getByRole('radio', { name: /Underground/ }).click()
+  for (const less = page.getByRole('button', { name: 'Bots: less' }); await less.isEnabled();) await less.click()
+  await page.getByRole('button', { name: 'Open lobby' }).click()
+  const code = (await page.locator('.invite strong').textContent())!
+  await guest.getByRole('button', { name: 'Multiplayer' }).click()
+  await guest.getByLabel('Match code').fill(code)
+  await guest.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(page.locator('.person')).toHaveCount(2, { timeout: 25_000 })
+  await page.getByRole('button', { name: /^Start/ }).click()
+  await Promise.all([playing(page), playing(guest)])
+  interface Inside { phone: { live: Map<string, { pc: RTCPeerConnection }>; lobby: { match: { players: Map<number, { kills: number; bot: unknown; connected: boolean }> } } } }
+  const nid = await hud(guest, 'nid')
+  await page.evaluate((n) => { (window.lowcam.session as unknown as Inside).phone.lobby.match.players.get(n)!.kills = 7 }, nid)
+  const humans = () => page.evaluate(() => [...(window.lowcam.session as unknown as Inside).phone.lobby.match.players.values()].filter((p) => p.connected).map((p) => p.kills).sort())
+
+  // The connection breaks: the game goes on by itself, in the same page and seat
+  await guest.evaluate(() => { (window as unknown as { same: number }).same = 1 })
+  await page.evaluate(() => { for (const c of (window.lowcam.session as unknown as Inside).phone.live.values()) c.pc.close() })
+  await expect(guest.getByText('Connection dropped. Reconnecting…')).toBeVisible({ timeout: 15_000 })
+  await expect(guest.getByText('Connection dropped. Reconnecting…')).toBeHidden({ timeout: 30_000 })
+  await playing(guest)
+  expect(await guest.evaluate(() => (window as unknown as { same?: number }).same)).toBe(1)
+  expect([await hud(guest, 'nid'), await humans()]).toEqual([nid, [0, 7]])
+
+  // The page is reloaded: one tap leads back to the same seat
+  await guest.goto('about:blank')
+  await expect.poll(humans, { timeout: 15_000 }).toEqual([0])
+  await guest.goto(`${new URL(page.url()).origin}/#debug`)
+  await guest.getByRole('button', { name: 'Rejoin' }).click()
+  await playing(guest)
+  expect([await hud(guest, 'nid'), await humans()]).toEqual([nid, [0, 7]])
+
+  // Leaving on purpose gives the seat up at once
+  await guest.getByRole('button', { name: 'Menu' }).click()
+  await guest.getByRole('button', { name: 'Leave match' }).click()
+  await expect.poll(() => page.evaluate(() => (window.lowcam.session as unknown as Inside).phone.lobby.match.players.size), { timeout: 10_000 }).toBe(1)
+  await guest.reload()
+  await expect(guest.getByRole('button', { name: 'Training' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test('a wrong code and a missing internet connection are explained', async ({ page, context }) => {
   await meetingPlace()(context)
   await open(page)

@@ -69,6 +69,9 @@ In both cases the session description is rebuilt from checked fields, never take
 - There is no TURN relay. If both networks hide their devices too well (some mobile networks, company Wi-Fi), no direct
   connection is possible and the guest is told so.
 - Directly connected players can see each other's IP address, as in any peer-to-peer game.
+- A guest who joined by code holds a random 128-bit key, sent only to the host over the encrypted connection. If the
+  connection drops, the guest dials the code again and the key gives back seat, team and score for two minutes. The body
+  leaves the match after four seconds (`AWAY_SECONDS`) without costing a death. Leaving on purpose sends `quit`.
 - Whoever knows the code can join. The hosting player is trusted by the others.
 - `VITE_RENDEZVOUS_URL` and `VITE_RENDEZVOUS_KEY` point a build to another Realtime project. The key in the source is a
   publishable browser key; secret keys must never go there.

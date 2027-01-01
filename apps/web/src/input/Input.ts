@@ -1,13 +1,15 @@
 import { Btn, clamp, wrapAngle } from '@lowcam/shared'
 import { ACTION_BTN, settings, type Action, type TouchButton } from '../settings/settings'
 
-export interface TouchState { mx: number; mz: number; held: Set<TouchButton>; tapped: Set<TouchButton> }
+import { watchGyro } from './gyro'
+
+export interface TouchState { mx: number; mz: number; /** A finger is turning the view. */ looking: boolean; held: Set<TouchButton>; tapped: Set<TouchButton> }
 
 /** Turns keyboard, mouse, gamepad and touch into the same few numbers. */
 export class Input {
   yaw = 0
   pitch = 0
-  readonly touch: TouchState = { mx: 0, mz: 0, held: new Set(), tapped: new Set() }
+  readonly touch: TouchState = { mx: 0, mz: 0, looking: false, held: new Set(), tapped: new Set() }
   /** False while a menu is open; everything is released. */
   enabled = false
   scores = false
@@ -61,8 +63,15 @@ export class Input {
     on(window, 'mousemove', (e) => { if (this.enabled && this.locked) this.look(e.movementX * 0.0021, e.movementY * 0.0021, settings.value.controls.sens) })
     on(el, 'wheel', (e) => { if (!this.enabled) return; e.preventDefault(); this.slot = this.slotNow === 1 ? 2 : 1 }, { passive: false })
     on(el, 'contextmenu', (e) => e.preventDefault())
+    this.off.push(watchGyro((yaw, pitch) => {
+      const { gyro, gyroSens } = settings.value.touch
+      if (this.enabled && (gyro === 'always' || (gyro === 'aim' && this.aimOn))) this.turn(yaw * gyroSens * this.zoom, pitch * gyroSens * this.zoom)
+    }))
   }
   slotNow = 1
+  /** Slows the thumb down across a target. */
+  drag = 1
+  turn(yaw: number, pitch: number) { this.yaw = wrapAngle(this.yaw + yaw); this.pitch = clamp(this.pitch + pitch, -1.5, 1.5) }
   get locked() { return document.pointerLockElement === this.el }
   lock() {
     if (this.usingTouch) return

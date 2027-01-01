@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { audio } from '../audio/AudioEngine'
 import { useStore } from '../core/store'
-import { ACTION_LABEL, DEFAULT_KEYS, defaults, isTouch, settings, TOUCH_PRESETS, type Action, type Settings } from '../settings/settings'
+import { ACTION_LABEL, DEFAULT_KEYS, defaults, isTouch, settings, TOUCH_PRESETS, type Action, type GyroMode, type Settings } from '../settings/settings'
+import { allowGyro, hasGyro } from '../input/gyro'
 import { app } from './app'
 import { Button, Choice, Page, Row, Slider, Toggle } from './controls'
 import { LAYOUTS, TouchEditor } from './Touch'
@@ -34,6 +35,12 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
   const s = useStore(settings, (v) => v)
   const [tab, setTab] = useState<(typeof TABS)[number]>('Graphics'), [edit, setEdit] = useState(false)
   const set = (f: (d: Settings) => void) => { settings.update(f); audio.setVolumes(settings.value.audio) }
+  const [tilt, setTilt] = useState('')
+  const pickTilt = async (v: GyroMode) => {
+    setTilt('')
+    if (v !== 'off' && !(await allowGyro())) { if (hasGyro()) setTilt('Allow motion access for this page, then try again'); return }
+    set((d) => { d.touch.gyro = v })
+  }
   const room = useStore(app, (a) => a.room)
   const [link, setLink] = useState({ state: 'ok', ping: 0, late: 0 })
   useEffect(() => { if (tab !== 'Network' || !room) return; const t = setInterval(() => setLink(room.link()), 500); return () => clearInterval(t) }, [tab, room])
@@ -72,6 +79,9 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
         {tab === 'Touch' && <>
           <Slider label="Look sensitivity" value={s.controls.touchSens} min={0.2} max={3} format={(v) => v.toFixed(2)} onChange={(v) => set((d) => { d.controls.touchSens = v })} />
           <Slider label="Stick sensitivity" hint="Higher needs less thumb travel" value={s.touch.stick} min={0.6} max={1.8} format={(v) => v.toFixed(2)} onChange={(v) => set((d) => { d.touch.stick = v })} />
+          <Slider label="Aim help" hint="Slows the view down across an opponent and follows a little. 0 turns it off" value={s.touch.assist} onChange={(v) => set((d) => { d.touch.assist = v })} />
+          <Choice label="Tilt to aim" hint={!hasGyro() ? 'Not available in this browser' : tilt || 'Turn the phone itself for fine aiming'} value={s.touch.gyro} options={[['off', 'Off'], ['aim', 'While aiming'], ['always', 'Always']]} onChange={(v) => void pickTilt(v)} />
+          {s.touch.gyro !== 'off' && <Slider label="Tilt sensitivity" value={s.touch.gyroSens} min={0.3} max={4} format={(v) => v.toFixed(2)} onChange={(v) => set((d) => { d.touch.gyroSens = v })} />}
           <Slider label="Button size" value={s.touch.size} min={0.7} max={1.5} onChange={(v) => set((d) => { d.touch.size = v })} />
           <Slider label="Button opacity" value={s.touch.opacity} min={0.15} max={1} onChange={(v) => set((d) => { d.touch.opacity = v })} />
           <Row label="Layout" hint="Start from a preset, then move single buttons"><div className="choice">{LAYOUTS.map(([k, n]) => <button type="button" key={k} className={JSON.stringify(TOUCH_PRESETS[k]) === JSON.stringify(s.touch.layout) ? 'on' : ''} onClick={() => set((d) => { d.touch.layout = structuredClone(TOUCH_PRESETS[k]) })}>{n}</button>)}</div></Row>
@@ -84,7 +94,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
           <Row label="Host"><output>{location.host || 'This device'}</output></Row>
           <Row label="Ping"><output>{room ? `${link.ping} ms` : '–'}</output></Row>
           <Row label="Late packets" hint="Updates arriving more than 50 ms late"><output>{room ? `${Math.round(link.late * 100)}%` : '–'}</output></Row>
-          <p className="note">One player’s device runs the match, so there are no server regions. A host close to everyone gives the best ping. A dropped connection is retried for 20 seconds and puts you back in the same place.</p>
+          <p className="note">One player’s device runs the match, so there are no server regions. A host close to everyone gives the best ping. After a dropped connection the game joins again by itself, with your score, for up to two minutes.</p>
         </>}
       </div>
     </div>
