@@ -1,7 +1,7 @@
 import { Color } from 'three'
 import type { MapDef, PhysicsWorld, Vec3 } from '@lowcam/shared'
 
-export const BAKE_VERSION = 7
+export const BAKE_VERSION = 8
 /** Fixed cosine-weighted hemisphere directions (z = normal). */
 const HEMI = (n: number) => Array.from({ length: n }, (_, i) => {
   const r = Math.sqrt((i + 0.5) / n), a = i * 2.399963
@@ -14,12 +14,18 @@ const HEMI = (n: number) => Array.from({ length: n }, (_, i) => {
  */
 export class LightBaker {
   private readonly amb: Color
+  private readonly sun: Color
+  private readonly dir: Vec3
   private readonly lamps
   private readonly hemi
   constructor(private readonly map: MapDef, private readonly phys: PhysicsWorld, rays: number) {
     const a = map.atmosphere
     this.amb = new Color(a.ambient).multiplyScalar(a.ambientPower * 1.5)
     this.lamps = map.lights.map((l) => ({ ...l, c: new Color(l.color).multiplyScalar(l.power * 1.9) }))
+    // Light surfaces throw about a third of the sunlight back
+    this.sun = new Color(a.sun).multiplyScalar(a.sunPower * 0.34)
+    const [x, y, z] = a.sunDir, l = Math.hypot(x, y, z)
+    this.dir = { x: x / l, y: y / l, z: z / l }
     this.hemi = HEMI(rays)
   }
 
@@ -31,17 +37,23 @@ export class LightBaker {
     const l = Math.hypot(ux.x, ux.y, ux.z) || 1
     ux.x /= l; ux.y /= l; ux.z /= l
     const v = { x: n.y * ux.z - n.z * ux.y, y: n.z * ux.x - n.x * ux.z, z: n.x * ux.y - n.y * ux.x }
-    let sky = 0, near = 0
+    let sky = 0, near = 0, sun = 0
     const outdoorBounce = 0.3
-    for (const [a, b, c] of this.hemi) {
+    for (const [i, [a, b, c]] of this.hemi.entries()) {
       const d = { x: ux.x * a + v.x * b + n.x * c, y: ux.y * a + v.y * b + n.y * c, z: ux.z * a + v.z * b + n.z * c }
       const h = this.phys.ray(q, d, 30, true)
       if (!h) sky += d.y > 0 ? 1 : 0.35
-      else near += Math.min(1, h.t / 2.5)
+      else {
+        near += Math.min(1, h.t / 2.5)
+        // Every other ray also asks whether the sun shines on what it hit
+        const face = h.nx * this.dir.x + h.ny * this.dir.y + h.nz * this.dir.z
+        if (!(i & 1) && face > 0.05 && this.sun.r > 0 && !this.phys.blocked({ x: q.x + d.x * h.t + h.nx * 0.05, y: q.y + d.y * h.t + h.ny * 0.05, z: q.z + d.z * h.t + h.nz * 0.05 }, this.dir, 60)) sun += face
+      }
     }
     const k = this.hemi.length
-    const e = sky / k + (near / k) * (0.2 + outdoorBounce * (sky / k))
-    let r = this.amb.r * e, g = this.amb.g * e, b = this.amb.b * e
+    const e = sky / k + (near / k) * (0.32 + outdoorBounce * (sky / k))
+    const s = (sun * 2) / k
+    let r = this.amb.r * e + this.sun.r * s, g = this.amb.g * e + this.sun.g * s, b = this.amb.b * e + this.sun.b * s
     let sr = 0, sg = 0, sb = 0
     for (const L of this.lamps) {
       const dx = L.x - q.x, dy = L.y - 0.08 - q.y, dz = L.z - q.z, d = Math.hypot(dx, dy, dz)

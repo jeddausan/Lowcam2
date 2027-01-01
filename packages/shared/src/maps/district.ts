@@ -2,8 +2,8 @@ import { MapBuilder, door, gap, hole, win } from './builder'
 
 export const district = () => {
   const b = new MapBuilder('district', 'Abandoned District', 'Rain-soaked crossroads, stairwells and connected rooftops', [-36, -30, 36, 30], {
-    skyTop: 0x39434f, skyHorizon: 0x7f8584, sun: 0xb9c8d8, sunPower: 1.2, sunDir: [0.4, 0.75, -0.5], ambient: 0x93a3b4, ambientPower: 1.25,
-    fog: 0x6b7477, fogDensity: 0.016, rain: true, wind: 0.9, ambience: 'city',
+    skyTop: 0x44586f, skyHorizon: 0xa3b0b8, sun: 0xd3def0, sunPower: 2, sunDir: [0.4, 0.75, -0.5], ambient: 0x9fb6d2, ambientPower: 1.55,
+    fog: 0x8796a3, fogDensity: 0.0095, rain: true, wind: 0.9, ambience: 'city',
   })
   b.slab(-38, -32, 38, 32, 0, 'asphalt', 1).perimeter(8, 'brick')
   b.mirror(() => {

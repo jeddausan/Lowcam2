@@ -2,8 +2,8 @@ import { MapBuilder, door, gap, win } from './builder'
 
 export const bunker = () => {
   const b = new MapBuilder('bunker', 'Underground Facility', 'Close corridors around a control room, lit by failing lamps', [-33, -23, 33, 23], {
-    skyTop: 0x050607, skyHorizon: 0x0a0b0c, sun: 0x000000, sunPower: 0, sunDir: [0, 1, 0], ambient: 0x6e7c86, ambientPower: 0.5,
-    fog: 0x0d1012, fogDensity: 0.02, rain: false, wind: 0, ambience: 'bunker',
+    skyTop: 0x050607, skyHorizon: 0x0a0b0c, sun: 0x000000, sunPower: 0, sunDir: [0, 1, 0], ambient: 0x8496a6, ambientPower: 1.9,
+    fog: 0x0d1012, fogDensity: 0.011, rain: false, wind: 0, ambience: 'bunker',
   })
   const H = 3.2
   b.slab(-34, -24, 34, 24, 0, 'concrete_dark', 1).slab(-34, -24, 34, 24, H + 0.4, 'concrete_dark', 0.4).perimeter(H, 'concrete', 0.6).zone(-33, -23, 33, 23, -1, H + 0.5, 'bunker')

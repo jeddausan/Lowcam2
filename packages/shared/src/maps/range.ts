@@ -2,7 +2,7 @@ import { MapBuilder } from './builder'
 
 export const range = () => {
   const b = new MapBuilder('range', 'Shooting Range', 'Static, moving and pop-up targets out to 75 metres', [-13, -82, 13, 8], {
-    skyTop: 0x7b98b4, skyHorizon: 0xd6d4c8, sun: 0xffeccd, sunPower: 3.2, sunDir: [0.5, 0.7, 0.45], ambient: 0xc2ccd4, ambientPower: 1.05,
+    skyTop: 0x3f7cba, skyHorizon: 0xdcd9c8, sun: 0xffe0b0, sunPower: 4.8, sunDir: [0.5, 0.7, 0.45], ambient: 0xaac6e2, ambientPower: 1.1,
     fog: 0xc3c6c0, fogDensity: 0.004, rain: false, wind: 0.4, ambience: 'base',
   })
   b.slab(-15, -84, 15, -2, 0, 'dirt', 1).slab(-15, -2, 15, 10, 0.02, 'concrete', 1).perimeter(4.4, 'concrete')
