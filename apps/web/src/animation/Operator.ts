@@ -1,6 +1,6 @@
 import { AnimationMixer, Bone, Color, Group, Object3D, Quaternion, Sphere, Vector3, type AnimationAction, type Mesh, type SkinnedMesh } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import { Act, ATTACH_IDS, RF, WEAPONS, WEAPON_IDS, wrapAngle, type AttachId, type WeaponId } from '@lowcam/shared'
+import { Act, ATTACH_IDS, lerpAngle, RF, WEAPONS, WEAPON_IDS, wrapAngle, type AttachId, type WeaponId } from '@lowcam/shared'
 import type { ModelSet } from '../core/assets'
 import type { MaterialLib, Probe } from '../rendering/materials'
 import { UNIFORMS } from '../settings/settings'
@@ -79,11 +79,13 @@ export class Operator {
     // Falls away from the shot
     const front = -Math.sin(yaw) * dx - Math.cos(yaw) * dz
     this.deathClip = front > 0.1 ? 'death_front' : 'death_back'
+    this.fallYaw = dx || dz ? (front > 0.1 ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz)) : yaw
     const a = this.act.get(this.deathClip)!
     a.reset().play()
   }
   revive() { this.dead = false; this.hold.visible = true; for (const c of ['death_back', 'death_front']) this.act.get(c)!.setEffectiveWeight(0) }
   private deathClip = 'death_back'
+  private fallYaw = 0
 
   update(s: OperatorState, dt: number) {
     this.setWeapon(WEAPON_IDS[s.weapon] ?? 'mr7', ATTACH_IDS.filter((_, i) => s.attach & (1 << i)), s.skin)
@@ -120,7 +122,8 @@ export class Operator {
       if (CLIPS[n]! > 0) a.setEffectiveTimeScale((speed / CLIPS[n]!) * (backwards ? -1 : 1))
     }
     this.mixer.update(dt)
-    this.body.rotation.y = s.yaw + (this.dead ? 0 : this.lower)
+    // Falling bodies twist until they lie along the shot
+    this.body.rotation.y = this.dead ? lerpAngle(s.yaw, this.fallYaw, Math.min(1, this.deadFor / 0.4)) : s.yaw + this.lower
     if (this.dead) { this.hold.visible = this.deadFor < 0.12; this.root.updateMatrixWorld(true); return }
 
     // Upper body: undo the leg turn, follow the aim, lean and flinch

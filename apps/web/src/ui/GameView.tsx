@@ -12,17 +12,18 @@ import { Button } from './controls'
 import { HudLayer } from './Hud'
 import { LoadoutEditor } from './Loadout'
 import { Invite } from './Phones'
+import { hosting, People } from './Remove'
 import { SettingsPanel } from './Settings'
 import { TouchControls, TouchEditor, TouchTop } from './Touch'
 
 export const GameView = () => {
   const session = useStore(app, (a) => a.session), outcome = useStore(app, (a) => a.outcome)
-  const phone = useStore(app, (a) => a.room?.phone)
+  const phone = useStore(app, (a) => a.room?.phone), room = useStore(app, (a) => a.room)
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<Game | null>(null)
   const [input, setInput] = useState<Input | null>(null)
   const [load, setLoad] = useState<{ f: number; what: string } | null>({ f: 0, what: 'Loading models' })
-  const [menu, setMenu] = useState<'none' | 'pause' | 'loadout' | 'settings' | 'controls' | 'invite'>('none')
+  const [menu, setMenu] = useState<'none' | 'pause' | 'loadout' | 'settings' | 'controls' | 'invite' | 'people'>('none')
   const open = useCallback(() => setMenu((m) => (m === 'none' ? 'pause' : m)), [])
 
   useEffect(() => {
@@ -77,6 +78,7 @@ export const GameView = () => {
           {isTouch && <Button onClick={() => setMenu('controls')}>Edit controls</Button>}
           <Button onClick={() => setMenu('settings')}>Settings</Button>
           {phone && <Button onClick={() => setMenu('invite')}>Add players</Button>}
+          {room && hosting(room, room.lobby.value.state) && <Button onClick={() => setMenu('people')}>Players</Button>}
           {training && <Button onClick={() => { game.current?.resetRange(); resume() }}>Reset range score</Button>}
           <Button kind="danger" onClick={leaveMatch}>{training ? 'Leave the range' : 'Leave match'}</Button>
         </div>
@@ -87,6 +89,7 @@ export const GameView = () => {
       )}
       {!outcome && menu === 'controls' && <TouchEditor live onDone={resume} />}
       {!outcome && menu === 'invite' && phone && <Invite host={phone} onClose={() => setMenu('pause')} />}
+      {!outcome && menu === 'people' && room && <People room={room} onClose={() => setMenu('pause')} />}
       {outcome && <Results />}
     </div>
   )

@@ -21,7 +21,7 @@ class Bot {
   snap: Snapshot | null = null
   nid = 0
   events: GameEvent[] = []
-  lobby: { code: string; players: { name: string; host: boolean }[]; playing: boolean } | null = null
+  lobby: { code: string; players: { id: string; name: string; host: boolean }[]; playing: boolean } | null = null
   drive: (s: Snapshot) => { b?: number; mx?: number; mz?: number; yaw?: number; pitch?: number } = () => ({})
   dropped = 0
   resumed = 0
@@ -110,6 +110,23 @@ describe.concurrent('LAN server', () => {
     expect(a.snap!.me![0][15]).toBe(n[0][15])
     for (let i = 0; i < 500; i++) a.room.send('damage', { i })
     await left
+  })
+  it('the host can remove a player, and nobody else can', async () => {
+    const a = await host(), b = await guest(a, 'Bea'), c = await guest(a, 'Cem')
+    await until(() => a.lobby?.players.length === 3)
+    const id = (n: string) => a.lobby!.players.find((p) => p.name === n)!.id
+    let code = 0
+    b.room.onLeave((x) => { code = x })
+    c.room.send('remove', id('Bea')); c.room.send('remove', id('Host')); a.room.send('remove', id('Host')); a.room.send('remove', { id: 1 })
+    await wait(400)
+    expect(a.lobby!.players.length).toBe(3)
+    a.room.send('remove', id('Bea'))
+    await until(() => code, 5000, 'removed')
+    expect(code).toBe(4401)
+    expect([b.dropped, b.resumed]).toEqual([0, 0])
+    await until(() => a.lobby!.players.length === 2)
+    expect(a.lobby!.players.map((p) => p.name)).toEqual(['Host', 'Cem'])
+    await a.close(); await c.close()
   })
   it('refuses clients with the wrong version or broken settings', async () => {
     await expect(new Client(URL).create('match', { ...join('x'), v: 99, settings: DEFAULT_SETTINGS })).rejects.toThrow()

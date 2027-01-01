@@ -9,8 +9,8 @@ import { Match } from './match'
 export interface Peer {
   readonly id: string
   send(type: string, data: unknown): void
-  /** Throws the device out for misbehaving. */
-  kick(): void
+  /** Throws the device out: because the host wants it, or for misbehaving. */
+  kick(byHost?: boolean): void
 }
 interface Member {
   peer: Peer; name: string; loadout: Loadout; level: number; team: number; ready: boolean; nid: number; online: boolean
@@ -116,6 +116,12 @@ export class MatchHost {
         this.apply(s.data)
         this.onChange()
         return this.sendLobby()
+      }
+      case 'remove': {
+        const o = typeof v === 'string' && v !== id ? this.members.get(v) : undefined
+        if (!host || !o) return
+        o.peer.kick(true)
+        return this.leave(v as string)
       }
       case 'start': if (host && !this.match) this.start(); return
       default: this.strike(m)

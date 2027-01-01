@@ -8,6 +8,7 @@ import { profile } from '../settings/settings'
 import { app, hostMatch, joinByCode, joinMatch, leaveLobby } from './app'
 import { Button, Page } from './controls'
 import { Invite, PhoneMultiplayer, Share } from './Phones'
+import { Remove } from './Remove'
 import { MatchForm } from './Setup'
 
 const local = () => /^(localhost|127\.|\[::1\])/.test(location.host)
@@ -104,7 +105,7 @@ const LobbyRoom = () => {
           {groups.map((g) => (
             <div key={g.t} className={`team t${g.t}`}>
               <h2>{g.name}{l.teams && me?.team !== g.t && <button type="button" className="link" onClick={() => room.team(g.t)}>Switch to this team</button>}</h2>
-              {g.list.map((p) => <div key={p.id} className={`person${p.id === room.sessionId ? ' me' : ''}`}><b>{p.name}</b><span className="num">Lv {p.level}</span><span className={p.host || p.ready ? 'ok' : ''}>{!p.online ? 'Reconnecting' : p.host ? 'Host' : p.ready ? 'Ready' : 'Not ready'}</span></div>)}
+              {g.list.map((p) => <div key={p.id} className={`person${p.id === room.sessionId ? ' me' : ''}`}><b>{p.name}</b><span className="num">Lv {p.level}</span><span className={p.host || p.ready ? 'ok' : ''}>{!p.online ? 'Reconnecting' : p.host ? 'Host' : p.ready ? 'Ready' : 'Not ready'}</span>{isHost && !p.host && <Remove name={p.name} onRemove={() => room.remove(p.id)} />}</div>)}
               {!g.list.length && <p className="note">Nobody yet</p>}
             </div>
           ))}

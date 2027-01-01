@@ -1,4 +1,4 @@
-import { Btn, CMD_DT, CMD_RATE, MAX_HP, MAX_REWIND, TICK_DT, TICK_RATE, USE_RANGE } from '../constants'
+import { Btn, CMD_DT, CMD_RATE, MAX_HP, RECOVERY, MAX_REWIND, TICK_DT, TICK_RATE, USE_RANGE } from '../constants'
 import { BotBrain, BOT_NAMES } from '../ai/bot'
 import { loadMap, type MapDef } from '../maps'
 import { clamp, dirFromAngles, dist, distXZ, lerp, lerpAngle, type Vec3 } from '../utilities/math'
@@ -24,7 +24,7 @@ export interface MatchPlayer {
   away: number
   kills: number; deaths: number; assists: number; shots: number; hits: number; headshots: number; damage: number; score: number
   queue: Cmd[]; budget: number; idle: number; ack: number; history: PoseAt[]
-  respawnAt: number; protectedUntil: number; hurtBy: Map<number, number>
+  respawnAt: number; protectedUntil: number; hurtAt: number; hurtBy: Map<number, number>
   /** Holding the use key, and progress 0-1 of a timed interaction. */
   using: boolean; useProgress: number
   events: GameEvent[]; needWorld: boolean; relevant: Map<number, number>
@@ -74,7 +74,7 @@ export class Match {
     const p: MatchPlayer = {
       nid, name: o.name, team: this.rules.teams ? (o.team ?? this.smallerTeam()) : nid, bot: brain, ps: this.freshState(loadout), loadout, level: o.level ?? 1, connected: true, ping: 0, away: 0,
       kills: 0, deaths: 0, assists: 0, shots: 0, hits: 0, headshots: 0, damage: 0, score: 0, queue: [], budget: 0, idle: 0, ack: 0, history: [],
-      respawnAt: 0, protectedUntil: 0, hurtBy: new Map(), using: false, useProgress: 0, events: [], needWorld: true, relevant: new Map(),
+      respawnAt: 0, protectedUntil: 0, hurtAt: 0, hurtBy: new Map(), using: false, useProgress: 0, events: [], needWorld: true, relevant: new Map(),
     }
     this.players.set(nid, p)
     this.rosterDirty = true
@@ -182,6 +182,7 @@ export class Match {
       if (p.ps.alive) {
         p.history.push({ t: this.time, x: p.ps.x, y: p.ps.y, z: p.ps.z, yaw: p.ps.yaw, h: p.ps.h, lean: p.ps.lean })
         if (p.history.length > TICK_RATE) p.history.shift()
+        if (p.ps.hp < RECOVERY.upTo && this.rules.respawnDelay !== null && this.time - p.hurtAt > RECOVERY.after) p.ps.hp = Math.min(RECOVERY.upTo, p.ps.hp + RECOVERY.perSecond * TICK_DT)
         if (p.ps.y < -12) this.damage(p, null, 999, 'torso', WPN_FALL, p.ps)
       } else if (p.connected && this.time >= p.respawnAt && this.rules.canSpawn(p)) this.spawn(p)
     }
@@ -322,6 +323,7 @@ export class Match {
     const dealt = Math.min(v.ps.hp, amount)
     v.ps.hp = Math.max(0, v.ps.hp - amount)
     if (v.ps.hp < 0.5) v.ps.hp = 0
+    v.hurtAt = this.time
     const kill = v.ps.hp <= 0
     if (by && by !== v) {
       by.damage += dealt

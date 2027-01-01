@@ -78,10 +78,11 @@ export const TouchControls = ({ input }: { input: Input }) => {
   }, [input])
   const show = (b: TouchButton) => (b === 'use' ? !!h.prompt : b === 'light' ? h.hasLight : b === 'grenade' ? h.nades > 0 : true)
   const on = (b: TouchButton) => (b === 'aim' && h.ads) || (b === 'crouch' && h.stance > 0) || (b === 'light' && h.light)
+  const need = (b: TouchButton) => b === 'reload' && !h.reloading && h.reserve > 0 && h.mag <= h.cap * 0.25
   return (
-    <div className={`touch${h.scores ? ' behind' : ''}`} ref={root}>
+    <div className={`touch${h.scores || h.mapOpen ? ' behind' : ''}${h.alive ? '' : h.spectating ? ' out watch' : ' out'}`} ref={root}>
       <div className="stick" ref={base}><div ref={knob} /></div>
-      {(Object.keys(ICON) as TouchButton[]).filter(show).map((b) => <div key={b} data-b={b} role="button" aria-label={LABEL[b]} className={`tb ${b}${on(b) ? ' on' : ''}`} style={place(b)}><Glyph b={b} /></div>)}
+      {(Object.keys(ICON) as TouchButton[]).filter(show).map((b) => <div key={b} data-b={b} role="button" aria-label={LABEL[b]} className={`tb ${b}${on(b) ? ' on' : ''}${need(b) ? ' need' : ''}`} style={place(b)}><Glyph b={b} /></div>)}
       {h.stance > 0 && <div data-b="prone" role="button" className="tb prone" style={{ ...place('crouch'), bottom: `${settings.value.touch.layout.crouch.y * 100 + 7.5}vh`, height: '7vh' }}>{h.stance === 2 ? 'Get up' : 'Prone'}</div>}
     </div>
   )
@@ -89,11 +90,12 @@ export const TouchControls = ({ input }: { input: Input }) => {
 
 /** Menu icon, and the score at the top as a button for the full table. */
 export const TouchTop = ({ input, scores, onMenu }: { input: Input; scores: boolean; onMenu: () => void }) => {
-  const on = useStore(hud, (h) => h.scores)
+  const on = useStore(hud, (h) => h.scores), map = useStore(hud, (h) => h.mapOpen), alive = useStore(hud, (h) => h.alive), small = useStore(settings, (s) => s.hud.minimap)
   // A click only exists for a single finger, the pointer event for every one. Clicks without a pointer come from the keyboard.
   const press = (f: () => void) => ({ onPointerUp: f, onClick: (e: React.MouseEvent) => { if (e.detail === 0) f() } })
   return <>
-    {scores && <button type="button" className="touch-score" aria-label="Scores" aria-pressed={on} {...press(() => { input.scoresOpen = !input.scoresOpen })} />}
+    {scores && <button type="button" className="touch-score" aria-label="Scores" aria-pressed={on} {...press(() => { input.scoresOpen = !input.scoresOpen; input.mapOpen = false })} />}
+    {scores && alive && (small || map) && <button type="button" className="touch-map" aria-label={map ? 'Close the map' : 'Open the map'} aria-pressed={map} {...press(() => { input.mapOpen = !input.mapOpen; input.scoresOpen = false })} />}
     <button type="button" className="touch-menu" aria-label="Menu" {...press(onMenu)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
   </>
 }

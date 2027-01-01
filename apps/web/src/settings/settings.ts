@@ -2,7 +2,7 @@ import { Btn, DEFAULT_LOADOUT, type Loadout } from '@lowcam/shared'
 import { get, set } from 'idb-keyval'
 
 export type Quality = 'low' | 'medium' | 'high'
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'walk' | 'jump' | 'crouch' | 'prone' | 'leanLeft' | 'leanRight' | 'reload' | 'use' | 'grenade' | 'light' | 'primary' | 'sidearm' | 'scores'
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'walk' | 'jump' | 'crouch' | 'prone' | 'leanLeft' | 'leanRight' | 'reload' | 'use' | 'grenade' | 'light' | 'primary' | 'sidearm' | 'scores' | 'map'
 export type TouchButton = 'fire' | 'aim' | 'reload' | 'jump' | 'crouch' | 'sprint' | 'swap' | 'use' | 'grenade' | 'light' | 'fire2'
 /** When tilting the phone turns the view. */
 export type GyroMode = 'off' | 'aim' | 'always'
@@ -10,11 +10,11 @@ export interface TouchPos { x: number; y: number; /** Own size of this button, 1
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', walk: 'AltLeft', jump: 'Space', crouch: 'KeyC', prone: 'KeyZ', leanLeft: 'KeyQ', leanRight: 'KeyE',
-  reload: 'KeyR', use: 'KeyF', grenade: 'KeyG', light: 'KeyT', primary: 'Digit1', sidearm: 'Digit2', scores: 'Tab',
+  reload: 'KeyR', use: 'KeyF', grenade: 'KeyG', light: 'KeyT', primary: 'Digit1', sidearm: 'Digit2', scores: 'Tab', map: 'KeyM',
 }
 export const ACTION_LABEL: Record<Action, string> = {
   forward: 'Move forward', back: 'Move back', left: 'Move left', right: 'Move right', sprint: 'Sprint', walk: 'Walk quietly', jump: 'Jump', crouch: 'Crouch', prone: 'Go prone', leanLeft: 'Lean left', leanRight: 'Lean right',
-  reload: 'Reload', use: 'Use / plant / defuse', grenade: 'Throw grenade', light: 'Weapon light', primary: 'Primary weapon', sidearm: 'Sidearm', scores: 'Scoreboard',
+  reload: 'Reload', use: 'Use / plant / defuse', grenade: 'Throw grenade', light: 'Weapon light', primary: 'Primary weapon', sidearm: 'Sidearm', scores: 'Scoreboard', map: 'Open the map',
 }
 export const ACTION_BTN: Partial<Record<Action, number>> = { sprint: Btn.SPRINT, walk: Btn.WALK, jump: Btn.JUMP, leanLeft: Btn.LEAN_L, leanRight: Btn.LEAN_R, reload: Btn.RELOAD, use: Btn.USE, grenade: Btn.GRENADE, light: Btn.LIGHT }
 
@@ -38,7 +38,7 @@ export const defaults = () => ({
     /** Strength 0-1 of the help on touch screens. */
     assist: 0.5, gyro: 'off' as GyroMode, gyroSens: 1, layout: { ...TOUCH_PRESETS.default } as Record<TouchButton, TouchPos> },
   audio: { master: 0.8, weapons: 1, environment: 0.7, footsteps: 1, ui: 0.7 },
-  hud: { crosshair: touch, hitmarker: true },
+  hud: { crosshair: touch, hitmarker: true, minimap: true, kills: true },
 })
 export type Settings = ReturnType<typeof defaults>
 

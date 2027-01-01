@@ -11,8 +11,8 @@ const newCode = () => {
     if (!codes.has(c)) { codes.add(c); return c }
   }
 }
-const RECONNECT_SECONDS = 20
-const peer = (c: Client): Peer => ({ id: c.sessionId, send: (type, data) => c.send(type, data), kick: () => c.leave(4400, 'Too many invalid messages') })
+const RECONNECT_SECONDS = 20, INVALID = 4400, REMOVED = 4401
+const peer = (c: Client): Peer => ({ id: c.sessionId, send: (type, data) => c.send(type, data), kick: (byHost) => { if (byHost) c.leave(REMOVED, 'Removed by the host'); else c.leave(INVALID, 'Too many invalid messages') } })
 
 /** Carries the messages of a `MatchHost` over WebSockets and lists it for others to find. */
 export class MatchRoom extends Room {
@@ -50,7 +50,9 @@ export class MatchRoom extends Room {
     })
   }
   override onJoin(client: Client, _options: unknown, auth: z.infer<typeof JoinSchema>) { this.host.join(peer(client), auth) }
-  override async onDrop(client: Client) {
+  override async onDrop(client: Client, code?: number) {
+    // Thrown out, so the seat is not kept
+    if (code === INVALID || code === REMOVED) return
     this.host.drop(client.sessionId)
     try { await this.allowReconnection(client, RECONNECT_SECONDS) } catch { /* onLeave follows */ }
   }

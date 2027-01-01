@@ -187,3 +187,34 @@ test('a tap shorter than one frame still fires and reloads', async ({ page }) =>
   await page.evaluate(() => { for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyR', bubbles: true })) })
   await expect.poll(() => hud(page, 'reserve'), { timeout: 20_000 }).toBeLessThan(reserve)
 })
+
+test('mini map, kill message and a clear screen while dead', async ({ page }) => {
+  await open(page)
+  await lowQuality(page)
+  await page.getByRole('button', { name: 'Play', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Start match' }).click()
+  await playing(page)
+  await expect(page.locator('.minimap')).toBeVisible()
+  // Walls and the own arrow are drawn
+  await expect.poll(() => page.locator('.minimap').evaluate((c: HTMLCanvasElement) => { const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i]! > 120) n++; return n })).toBeGreaterThan(40)
+  // A tap opens the whole map, another one closes it
+  await page.getByRole('button', { name: 'Open the map' }).tap()
+  await expect(page.locator('.fullmap')).toBeVisible()
+  await page.getByRole('button', { name: 'Close the map' }).tap()
+  await expect(page.locator('.fullmap')).toHaveCount(0)
+  // Through the rules of the match itself: the player takes one opponent out, then falls
+  await page.evaluate(() => {
+    const m = (window.lowcam.session as unknown as { match: import('@lowcam/shared').Match }).match, me = m.players.get(window.lowcam.hud.value.nid)!, foe = [...m.players.values()].find((p) => p.team !== me.team && p.ps.alive)!
+    foe.protectedUntil = me.protectedUntil = 0
+    m.damage(foe, me, 200, 'head', 0, foe.ps)
+  })
+  await expect(page.locator('.notice')).toContainText('+125')
+  await page.evaluate(() => {
+    const m = (window.lowcam.session as unknown as { match: import('@lowcam/shared').Match }).match, me = m.players.get(window.lowcam.hud.value.nid)!, foe = [...m.players.values()].find((p) => p.team !== me.team)!
+    me.protectedUntil = 0
+    m.damage(me, foe, 200, 'torso', 0, me.ps)
+  })
+  await expect(page.locator('.death')).toBeVisible()
+  await expect(page.locator('.tb.fire')).toBeHidden()
+  await expect(page.locator('.tb.fire')).toBeVisible({ timeout: 15_000 })
+})

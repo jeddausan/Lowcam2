@@ -105,6 +105,38 @@ test('a public match is found and joined without a code', async ({ page, context
   expect(errors).toEqual([])
 })
 
+test('the host removes a player, who cannot come back', async ({ page, context, browser }) => {
+  const meet = meetingPlace(), other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
+  await meet(context); await meet(other)
+  const guest = await other.newPage(), errors = watch(guest)
+  await Promise.all([page, guest].map((p) => open(p).then(() => lowQuality(p))))
+  await page.getByRole('button', { name: 'Multiplayer' }).click()
+  await page.getByRole('button', { name: /^Host/ }).click()
+  await page.getByRole('button', { name: 'Open lobby' }).click()
+  const code = (await page.locator('.invite strong').textContent())!
+  await guest.getByRole('button', { name: 'Multiplayer' }).click()
+  const join = async () => { await guest.getByLabel('Match code').fill(code); await guest.getByRole('button', { name: 'Join', exact: true }).click() }
+  await join()
+  await expect(page.locator('.person')).toHaveCount(2, { timeout: 25_000 })
+  await expect(guest.locator('.remove')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Start/ }).click()
+  await Promise.all([playing(page), playing(guest)])
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('button', { name: 'Players', exact: true }).click()
+  await page.locator('.remove').click()
+  await page.getByRole('button', { name: /^Really remove/ }).click()
+  await expect(page.getByText('Nobody else is connected.')).toBeVisible()
+  await expect(guest.getByText('The host removed you from the match.')).toBeVisible({ timeout: 10_000 })
+  await guest.getByRole('button', { name: 'Back' }).click()
+  await guest.getByRole('button', { name: 'Multiplayer' }).click()
+  await expect(guest.getByText('The host removed you from the match.')).toHaveCount(0)
+  await join()
+  await expect(guest.getByText('The host removed you from the match.')).toBeVisible()
+  await guest.waitForTimeout(1500)
+  await expect.poll(() => page.evaluate(() => window.lowcam.hud.value.roster.filter((r) => !r[3]).length)).toBe(1)
+  expect(errors).toEqual([])
+})
+
 test('a dropped player comes back into the same match', async ({ page, context, browser }) => {
   const meet = meetingPlace(), other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
   await meet(context); await meet(other)

@@ -126,6 +126,8 @@ export class NetRoom implements Session {
     }
     this.timer = window.setInterval(() => { if (this.state === 'ok') room.send('ping', performance.now()) }, 1000)
   }
+  /** Host only. */
+  remove(id: string) { this.room.send('remove', id) }
   private static client() {
     const u = new URL(document.baseURI)
     // The dev page server only proxies HTTP; sockets go straight to the match server.
