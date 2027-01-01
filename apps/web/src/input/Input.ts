@@ -27,6 +27,7 @@ export class Input {
   private crouch = false
   private prone = false
   private aimOn = false
+  /** Presses since the last command. A tap that is over before the next frame still counts. */
   private pulses = 0
   private pad = { mx: 0, mz: 0, b: 0, prev: 0 }
   private readonly off: (() => void)[] = []
@@ -43,6 +44,7 @@ export class Input {
       if (e.repeat) return
       this.keys.add(e.code)
       const k = settings.value.controls.keys, c = settings.value.controls
+      for (const a in ACTION_BTN) if (k[a as Action] === e.code) this.pulses |= ACTION_BTN[a as Action]!
       if (e.code === k.primary) this.slot = 1
       if (e.code === k.sidearm) this.slot = 2
       if (e.code === k.crouch && c.toggleCrouch) { this.crouch = !this.crouch; this.prone = false }
@@ -57,6 +59,7 @@ export class Input {
       if (!this.enabled || this.usingTouch) return
       if (!this.locked) { this.lock(); return }
       this.mouse.add(e.button)
+      if (e.button === 0) this.pulses |= Btn.FIRE
       if (e.button === 2 && settings.value.controls.toggleAim) this.aimOn = !this.aimOn
     })
     on(window, 'mouseup', (e) => this.mouse.delete(e.button))
@@ -87,6 +90,8 @@ export class Input {
   tap(b: TouchButton) {
     if (b === 'crouch') { if (this.prone) this.prone = false; else this.crouch = !this.crouch }
     if (b === 'aim' ) this.aimOn = !this.aimOn
+    if (b === 'fire' || b === 'fire2') this.pulses |= Btn.FIRE
+    if (b === 'use') this.pulses |= Btn.USE
     if (b === 'swap') this.slot = this.slotNow === 1 ? 2 : 1
     if (b === 'reload') this.pulses |= Btn.RELOAD
     if (b === 'jump') { this.crouch = false; this.prone = false; this.pulses |= Btn.JUMP }
