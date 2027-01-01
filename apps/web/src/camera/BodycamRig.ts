@@ -24,6 +24,9 @@ export class BodycamRig {
   land(speed: number) { this.dipV -= Math.min(2.2, speed * 0.22); this.shake(Math.min(0.5, speed * 0.04)) }
   snap(p: PlayerState) { this.yaw = p.yaw; this.pitch = p.pitch; this.error.set(0, 0, 0); this.lastY = p.y; this.stepY = 0; this.trauma = 0 }
 
+  /** Continues from somebody else's place without a swing in between. */
+  cutTo(r: readonly number[]) { this.yaw = r[4]!; this.pitch = r[5]!; this.error.set(0, 0, 0); this.lastY = r[2]!; this.stepY = this.trauma = this.dip = this.dipV = this.roll = this.slide = 0 }
+
   /** `aim` is where the weapon points. Returns the eye position used for the weapon too. */
   update(cam: PerspectiveCamera, p: PlayerState, aim: { yaw: number; pitch: number }, w: WeaponConfig, s: Settings, dt: number, time: number, blur: Vector2) {
     const b = s.bodycam

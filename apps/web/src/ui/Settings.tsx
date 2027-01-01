@@ -65,6 +65,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
           <Toggle label="Crosshair" value={s.hud.crosshair} onChange={(v) => set((d) => { d.hud.crosshair = v })} />
           <Toggle label="Hit markers" value={s.hud.hitmarker} onChange={(v) => set((d) => { d.hud.hitmarker = v })} />
           <Toggle label="Mini map" hint="Opponents show on it when they fire without a suppressor" value={s.hud.minimap} onChange={(v) => set((d) => { d.hud.minimap = v })} />
+          <Toggle label="Replay after a death" hint="Shows the kill again through the eyes of the one who fired" value={s.hud.replay} onChange={(v) => set((d) => { d.hud.replay = v })} />
           <Toggle label="Kill messages" value={s.hud.kills} onChange={(v) => set((d) => { d.hud.kills = v })} />
           <Toggle label="Performance display" hint="Frame rate, ping, late packets, resolution" value={s.graphics.fps} onChange={(v) => set((d) => { d.graphics.fps = v })} />
         </>}

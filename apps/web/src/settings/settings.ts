@@ -38,7 +38,7 @@ export const defaults = () => ({
     /** Strength 0-1 of the help on touch screens. */
     assist: 0.5, gyro: 'off' as GyroMode, gyroSens: 1, layout: { ...TOUCH_PRESETS.default } as Record<TouchButton, TouchPos> },
   audio: { master: 0.8, weapons: 1, environment: 0.7, footsteps: 1, ui: 0.7 },
-  hud: { crosshair: touch, hitmarker: true, minimap: true, kills: true },
+  hud: { crosshair: touch, hitmarker: true, minimap: true, kills: true, replay: true },
 })
 export type Settings = ReturnType<typeof defaults>
 

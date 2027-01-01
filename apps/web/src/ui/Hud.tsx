@@ -96,7 +96,9 @@ const KillNotice = () => {
 const Banner = () => { const b = useHud((h) => h.banner); return b.n > 0 && b.title ? <div key={b.n} className="banner"><b>{b.title}</b>{b.sub && <span>{b.sub}</span>}</div> : null }
 const Death = () => {
   const alive = useHud((h) => h.alive), k = useHud((h) => h.killer), r = useHud((h) => h.respawn), spec = useHud((h) => h.spectating), me = useHud((h) => h.roster.find((x) => x[0] === h.nid)), done = useHud((h) => h.phase === 'ended' || h.scores), mode = useHud((h) => h.mode)
+  const rep = useHud((h) => h.replay)
   if (alive || done) return null
+  if (rep) return <div className="spec replay"><span>Replay</span><b>{rep}</b><small>{isTouch ? 'Tap fire' : 'Click'} to skip{r > 0 ? `, back in ${r}` : ''}</small></div>
   if (spec) return <div className="spec"><span>Watching</span><b>{spec}</b><small>{isTouch ? 'Tap fire' : 'Click'} for the next team-mate</small></div>
   if (!k) return mode === 'snd' ? <div className="death"><h2>Waiting for the next round</h2></div> : null
   return (
