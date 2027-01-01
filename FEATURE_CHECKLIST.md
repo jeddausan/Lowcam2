@@ -52,7 +52,8 @@
 
 ## Sound
 - [x] Positional, distance, muffling behind walls, reverb zones, five volume controls
-- [~] Synthesised. Nobody has judged it by ear yet
+- [x] Recorded guns, reloads, footsteps, casings, doors and surroundings; five recordings per floor, never the same twice in a row
+- [~] Concrete and wood hits, interface and bomb sounds are synthesised. The mix was set by measuring, not by ear
 
 ## Interface
 - [x] Menu, lobby, loadout, settings, profile, statistics, credits, HUD, death, results

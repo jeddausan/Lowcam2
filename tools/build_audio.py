@@ -1,8 +1,13 @@
-"""Synthesises every sound of LOWCAM. Needs numpy, scipy, soundfile. No samples are used, so there is nothing to license."""
+"""Synthesises sounds of LOWCAM. Needs numpy, scipy, soundfile. Uses no samples.
+
+Writes only what build_recorded.py does not cover. With --all it also writes the synthetic version of those.
+"""
+import sys
 from pathlib import Path
 import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfilt
+from build_recorded import NAMES
 
 SR = 32000
 OUT = Path(__file__).resolve().parent.parent / "apps/web/public/assets/audio"
@@ -41,6 +46,7 @@ def click(freq, d=0.05, tau=0.008, tone=0.6):
 
 
 def save(name, x, peak=0.9, fade=0.01):
+    if name.rstrip("0123456789") in NAMES and "--all" not in sys.argv: return
     x = np.asarray(x, float)
     n = int(fade * SR)
     if n: x[-n:] *= np.linspace(1, 0, n)

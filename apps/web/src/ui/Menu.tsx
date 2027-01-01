@@ -40,7 +40,13 @@ export const Home = () => {
 export const Credits = () => (
   <Page title="Credits">
     <div className="prose">
-      <p>LOWCAM is an original game. Its maps, weapons, characters, textures and sounds were made for it with scripts that ship in the source code. No assets from other games were used.</p>
+      <p>LOWCAM is an original game. Its maps, weapons, characters and textures were made for it with scripts that ship in the source code. No assets from other games were used.</p>
+      <h2>Recorded sounds</h2>
+      <ul>
+        <li>Gunshots and reloads: <a href="https://github.com/buddingmonkey/FreeFirearmsSFXLibrary" target="_blank" rel="noreferrer">Free Firearms SFX Library</a> by Ben Jaszczak (CC0)</li>
+        <li>Footsteps, doors, shell casings, surroundings: “<a href="https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/" target="_blank" rel="noreferrer">Oculus Audio Pack 01</a>” by Oculus VR, LLC, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Cut, mixed and converted for this game</li>
+      </ul>
+      <p>The remaining sounds were made for the game with scripts.</p>
       <h2>Built with</h2>
       <ul>
         <li>three.js (MIT)</li><li>Rapier physics (Apache 2.0)</li><li>Colyseus (MIT)</li><li>Recast Navigation (MIT and Zlib)</li><li>React (MIT)</li><li>Zod, idb-keyval, qrcode (MIT and Apache 2.0)</li>
