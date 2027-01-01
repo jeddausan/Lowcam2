@@ -20,6 +20,8 @@
 - [x] Touch buttons can be moved and resized during a match, over the running game (*Menu → Edit controls*)
 - [x] Touch presets for 2 thumbs, 4 fingers and small hands; all fingers work at once; tapping the score opens the table
 - [x] Joining from any network with a six-character match code, link or QR code
+- [x] Quick match: list of public matches, private by default
+- [ ] The host can remove a player
 - [x] Automatic rejoin after a dropped connection, and after closing the page, with the same seat and score (match code only, two minutes)
 - [ ] Another player takes over when the host leaves
 - [x] Presses shorter than one drawn frame still count

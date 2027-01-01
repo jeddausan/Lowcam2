@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { audio } from '../audio/AudioEngine'
 import { useStore } from '../core/store'
+import { MAP_INFO, MODE_INFO } from '@lowcam/shared'
+import { browse, type OpenMatch } from '../networking/directory'
 import type { PhoneHost } from '../networking/phone'
 import { decodeSignal } from '../networking/signal'
 import { cleanCode, isCode } from '../networking/rendezvous'
-import { app, cancelJoin, hostOnPhone, joinInvite, joinOnline } from './app'
+import { app, cancelJoin, hostOnPhone, joinInvite, joinOnline, quickMatch } from './app'
 import { isTouch } from '../settings/settings'
 import { Button, Page } from './controls'
 import { NameField } from './Multiplayer'
@@ -110,16 +112,44 @@ const Reply = ({ reply }: { reply: string }) => (
   </Page>
 )
 
+/** Public matches, without a code. */
+const QuickMatch = ({ onBack, onHost }: { onBack: () => void; onHost: () => void }) => {
+  const [list, setList] = useState<OpenMatch[] | null>(null), [bad, setBad] = useState(''), [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const stop = browse((l) => { setBad(''); setList(l) }, (e) => setBad(e.message)), t = setTimeout(() => setWaited(true), 3000)
+    return () => { stop(); clearTimeout(t) }
+  }, [])
+  const free = list?.some((m) => m.players < m.max)
+  return (
+    <Page title="Quick match" onBack={onBack} aside={<Button kind="main" disabled={!free} onClick={() => void quickMatch(list!)}>Play now</Button>}>
+      <div className="mp-list quick">
+        {list?.map((m) => (
+          <button type="button" key={m.code} className="match" disabled={m.players >= m.max} onClick={() => void joinOnline(m.code)}>
+            <b>{MAP_INFO[m.map].name}</b><span>{MODE_INFO[m.mode].name}</span><span>{m.host}, {m.playing ? 'playing' : 'in the lobby'}</span><span className="num">{m.players >= m.max ? 'Full' : `${m.players}/${m.max}`}</span>
+          </button>
+        ))}
+        {!list?.length && <p className="note" role="status">{bad || (waited && list ? 'No public matches right now. Host one and others will find it here.' : 'Looking for public matches…')}</p>}
+        <div className="phone-choice"><Button onClick={onHost}>Host a public match</Button></div>
+        <p className="note">You play with people you may not know. Players in a match can see each other’s internet address.</p>
+      </div>
+    </Page>
+  )
+}
+
 /** Multiplayer without a computer. */
 export const PhoneMultiplayer = () => {
   const invite = useStore(app, (a) => a.invite), reply = useStore(app, (a) => a.reply), setup = useStore(app, (a) => a.setup)
-  const [view, setView] = useState<'start' | 'create' | 'scan'>('start')
+  const [view, setView] = useState<'start' | 'create' | 'scan' | 'quick'>('start')
   const link = useStore(app, (a) => a.joinCode), rejoin = useStore(app, (a) => a.rejoin)
   const [code, setCode] = useState(link), [bad, setBad] = useState('')
   useEffect(() => { if (link) { setCode(link); setView('start') } }, [link])
   if (reply) return <Reply reply={reply} />
   if (invite) return <Page title="Join a match" onBack={cancelJoin} aside={<Button kind="main" onClick={() => void joinInvite(invite)}>Join</Button>}><div className="prose"><NameField /><p>You were invited to a match on this Wi-Fi. After you press Join, a reply code appears for the host to scan.</p></div></Page>
-  if (view === 'create') return <Page title="New match" wide onBack={() => setView('start')} aside={<Button kind="main" onClick={() => void hostOnPhone({ ...setup, maxPlayers: Math.min(setup.maxPlayers, PHONE_LIMIT) })}>Open lobby</Button>}><MatchForm online value={{ ...setup, maxPlayers: Math.min(setup.maxPlayers, PHONE_LIMIT) }} max={PHONE_LIMIT} onChange={(s) => app.set({ setup: s })} /></Page>
+  if (view === 'create') return <Page title="New match" wide onBack={() => setView('start')} aside={<Button kind="main" onClick={() => void hostOnPhone({ ...setup, maxPlayers: Math.min(setup.maxPlayers, PHONE_LIMIT) })}>Open lobby</Button>}><MatchForm online web value={{ ...setup, maxPlayers: Math.min(setup.maxPlayers, PHONE_LIMIT) }} max={PHONE_LIMIT} onChange={(s) => app.set({ setup: s })} /></Page>
+  // Private unless the player says otherwise, whatever the last match was
+  const host = (open: boolean) => { app.set({ setup: { ...setup, open }, error: '' }); setView('create') }
+  const home = () => { app.set({ error: '' }); setView('start') }
+  if (view === 'quick') return <QuickMatch onBack={home} onHost={() => host(true)} />
   if (view === 'scan') {
     const read = (t: string) => { if (decodeSignal(t)?.kind === 'offer') void joinInvite(t); else setBad('That is not a LOWCAM invitation.') }
     return <Page title="Scan the host’s code" onBack={() => setView('start')}><div className="scan-page"><Scanner onCode={read} /><div>{bad && <p role="alert">{bad}</p>}<Paste label="Or paste the invitation" onText={read} /></div></div></Page>
@@ -133,7 +163,7 @@ export const PhoneMultiplayer = () => {
           <button type="submit" className="btn main" disabled={!isCode(code)}>{rejoin && code === link ? 'Rejoin' : 'Join'}</button>
         </form>
         <p className="note">{rejoin && code === link ? 'You dropped out of this match. Your place and score are kept for two minutes.' : 'Works from any Wi-Fi or mobile data.'}</p>
-        <div className="phone-choice"><Button kind={link ? 'plain' : 'main'} onClick={() => setView('create')}>{isTouch ? 'Host on this phone' : 'Host in this browser'}</Button><Button onClick={() => { setBad(''); setView('scan') }}>Join without internet</Button></div>
+        <div className="phone-choice"><Button kind={link ? 'plain' : 'main'} onClick={() => { app.set({ error: '' }); setView('quick') }}>Quick match</Button><Button onClick={() => host(false)}>{isTouch ? 'Host on this phone' : 'Host in this browser'}</Button><Button onClick={() => { setBad(''); setView('scan') }}>Join without internet</Button></div>
         <p className="note">The hosting device runs the match, so use the fastest one with the best connection and keep its screen on.</p>
       </div>
     </Page>

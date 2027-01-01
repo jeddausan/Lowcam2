@@ -116,7 +116,7 @@ const LobbyRoom = () => {
         </div> : room.phone ? (
           <div className="invite phone-invite"><div><span>No internet: same Wi-Fi only</span><Button kind="main" onClick={() => setInviting(true)}>Add players</Button><small>Keep this phone’s screen on. If it leaves the page, the match stops for everyone.</small></div></div>
         ) : null}
-        <MatchForm online value={l.settings} locked={!isHost} max={host?.maxPlayers ?? 8} onChange={(s) => room.configure(s)} />
+        <MatchForm online web={!!room.phone} value={l.settings} locked={!isHost} max={host?.maxPlayers ?? 8} onChange={(s) => room.configure(s)} />
       </div>
       {inviting && room.phone && <Invite host={room.phone} onClose={() => setInviting(false)} />}
     </Page>

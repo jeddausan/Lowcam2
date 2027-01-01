@@ -57,6 +57,54 @@ test('others join from anywhere with the match code', async ({ page, context, br
   expect(errors.flat()).toEqual([])
 })
 
+test('a public match is found and joined without a code', async ({ page, context, browser }) => {
+  const meet = meetingPlace(), other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
+  await meet(context); await meet(other)
+  const guest = await other.newPage(), errors = watch(guest)
+  await Promise.all([page, guest].map((p) => open(p).then(() => lowQuality(p))))
+  await guest.getByRole('button', { name: 'Multiplayer' }).click()
+  await guest.getByRole('button', { name: 'Quick match' }).click()
+  await expect(guest.getByText('No public matches right now.')).toBeVisible()
+  await expect(guest.getByRole('button', { name: 'Play now' })).toBeDisabled()
+
+  // A normal match stays private: nobody sees it
+  await page.getByRole('button', { name: 'Multiplayer' }).click()
+  await page.getByRole('button', { name: /^Host/ }).click()
+  await expect(page.getByRole('switch', { name: 'Public match' })).toHaveAttribute('aria-checked', 'false')
+  await page.getByRole('radio', { name: /Underground/ }).click()
+  await page.getByRole('button', { name: 'Open lobby' }).click()
+  await expect(page.locator('.invite strong')).toBeVisible()
+  await guest.waitForTimeout(3000)
+  await expect(guest.locator('.match')).toHaveCount(0)
+
+  // Made public in the lobby it appears, made private it goes, and it follows the settings
+  const pub = page.getByRole('switch', { name: 'Public match' })
+  await pub.click()
+  await expect(guest.locator('.match', { hasText: 'Underground' })).toHaveText(/in the lobby1\/8/, { timeout: 10_000 })
+  await pub.click()
+  await expect(guest.locator('.match')).toHaveCount(0, { timeout: 10_000 })
+  await pub.click()
+  for (const less = page.getByRole('button', { name: 'Players: less' }); await less.isEnabled();) await less.click()
+  await expect(guest.locator('.match')).toHaveText(/1\/2/, { timeout: 10_000 })
+
+  await guest.getByRole('button', { name: 'Play now' }).click()
+  await expect(page.locator('.person')).toHaveCount(2, { timeout: 25_000 })
+  const late = await other.newPage()
+  await open(late)
+  await late.getByRole('button', { name: 'Multiplayer' }).click()
+  await late.getByRole('button', { name: 'Quick match' }).click()
+  await expect(late.locator('.match')).toHaveText(/Full/, { timeout: 10_000 })
+  await expect(late.getByRole('button', { name: 'Play now' })).toBeDisabled()
+
+  await page.getByRole('button', { name: /^Start/ }).click()
+  await Promise.all([playing(page), playing(guest)])
+  await expect(late.locator('.match')).toHaveText(/playing/, { timeout: 15_000 })
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('button', { name: 'Leave match' }).click()
+  await expect(late.locator('.match')).toHaveCount(0, { timeout: 10_000 })
+  expect(errors).toEqual([])
+})
+
 test('a dropped player comes back into the same match', async ({ page, context, browser }) => {
   const meet = meetingPlace(), other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
   await meet(context); await meet(other)

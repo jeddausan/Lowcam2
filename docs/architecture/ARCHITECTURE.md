@@ -64,6 +64,13 @@ Two browsers must exchange a few hundred bytes before they can connect directly:
   stored and no table is involved. STUN servers (Google, Cloudflare) tell each device its public address.
 - **QR codes** (`signal.ts`): the same offer and reply on two screens. Local addresses only, no server at all.
 
+**Public matches** (`directory.ts`) use one more channel that all public hosts and everyone on the Quick match screen
+share. A browser asks *who*, hosts answer with one line about their match, and entries vanish 25 seconds after their host
+falls silent. One question serves everybody and hosts answer at most every two seconds, which keeps the traffic low. Each
+message still reaches everyone on the channel, so several dozen people at once would reach the limits of the free plan;
+a table or a small function would be the next step. Anyone can write there, so entries are checked field by field and may
+be fake: joining one then simply fails.
+
 In both cases the session description is rebuilt from checked fields, never taken as it comes. Limits and trust:
 
 - There is no TURN relay. If both networks hide their devices too well (some mobile networks, company Wi-Fi), no direct

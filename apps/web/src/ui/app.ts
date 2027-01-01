@@ -3,6 +3,7 @@ import { audio } from '../audio/AudioEngine'
 import { Store } from '../core/store'
 import { answerInvite, joinWithCode, lastSeat, PhoneHost, type Joining } from '../networking/phone'
 import { allowGyro } from '../input/gyro'
+import type { OpenMatch } from '../networking/directory'
 import { LocalSession, NetRoom, type Session } from '../networking/session'
 import { applyResult, type Reward } from '../settings/progress'
 import { isTouch, levelOf, profile, settings } from '../settings/settings'
@@ -42,7 +43,7 @@ const readLink = () => { readCode(); readInvite() }
 readLink()
 window.addEventListener('hashchange', readLink)
 // The page was closed or reloaded in the middle of a match: one tap brings the player back
-if (app.value.screen === 'home' && lastSeat()) app.set({ joinCode: lastSeat(), rejoin: true, screen: 'multiplayer' })
+void lastSeat().then((code) => { if (code && app.value.screen === 'home') app.set({ joinCode: code, rejoin: true, screen: 'multiplayer' }) })
 
 export const go = (screen: Screen) => { audio.ui('ui_click', 0.5); app.set({ screen, error: '' }) }
 const fail = (e: unknown) => app.set({ busy: '', error: e instanceof Error ? e.message : 'Something went wrong.' })
@@ -91,6 +92,14 @@ export const joinByCode = (c: string) => net('Joining', (n, l) => NetRoom.joinCo
 
 export const hostOnPhone = (s: MatchSettings) => net('Opening the match', (name, level) => PhoneHost.create(s, { name, loadout: profile.value.loadout, level }))
 export const joinOnline = (code: string) => net('Connecting to the host', (name, level) => joinWithCode(code, { name, loadout: profile.value.loadout, level }))
+/** Takes the first match that lets this device in. Some networks cannot reach each other, so a few are tried. */
+export const quickMatch = (list: readonly OpenMatch[]) => net('Finding a match', async (name, level) => {
+  let last: unknown = new Error('No public match has a free place right now.')
+  for (const m of list.filter((x) => x.players < x.max).slice(0, 3)) {
+    try { return await joinWithCode(m.code, { name, loadout: profile.value.loadout, level }) } catch (e) { last = e }
+  }
+  throw last
+})
 let joining: Joining | null = null
 export const joinInvite = async (text: string) => {
   audio.unlock()

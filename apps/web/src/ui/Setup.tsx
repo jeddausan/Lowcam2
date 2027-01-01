@@ -6,7 +6,7 @@ import { Button, Choice, Page, Stepper, Toggle } from './controls'
 
 const LIMITS: Record<string, [number, number, number]> = { tdm: [10, 100, 5], ffa: [5, 50, 5], snd: [2, 9, 1] }
 /** Every match option. Used offline, when hosting, and by the host inside the lobby. */
-export const MatchForm = ({ value: s, onChange, locked, max, online }: { value: MatchSettings; onChange: (s: MatchSettings) => void; locked?: boolean; max: number; online?: boolean }) => {
+export const MatchForm = ({ value: s, onChange, locked, max, online, web }: { value: MatchSettings; onChange: (s: MatchSettings) => void; locked?: boolean; max: number; online?: boolean; /** Players come over the internet: public means strangers. */ web?: boolean }) => {
   const set = (p: Partial<MatchSettings>) => onChange({ ...s, ...p })
   const [lo, hi, st] = LIMITS[s.mode]!
   return (
@@ -26,7 +26,7 @@ export const MatchForm = ({ value: s, onChange, locked, max, online }: { value: 
         <Stepper label={s.mode === 'snd' ? 'Rounds to win' : s.mode === 'tdm' ? 'Team kills to win' : 'Kills to win'} value={s.scoreLimit} min={lo} max={hi} step={st} disabled={locked} onChange={(scoreLimit) => set({ scoreLimit })} />
         {s.mode !== 'snd' && <Stepper label="Time limit" value={s.minutes} min={2} max={30} step={1} format={(v) => `${v} min`} disabled={locked} onChange={(minutes) => set({ minutes })} />}
         {MODE_INFO[s.mode].teams && !locked && <Toggle label="Friendly fire" value={s.friendlyFire} onChange={(friendlyFire) => set({ friendlyFire })} />}
-        {online && !locked && <Toggle label="Show in match list" hint="Off: only people with the code can join" value={s.open} onChange={(open) => set({ open })} />}
+        {online && !locked && <Toggle label={web ? 'Public match' : 'Show in match list'} hint={!web ? 'Off: only people with the code can join' : s.open ? 'Anyone can find and join it. Players in a match can see each other’s internet address' : 'Only people with the code can join'} value={s.open} onChange={(open) => set({ open })} />}
       </div>
     </div>
   )
