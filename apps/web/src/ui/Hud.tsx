@@ -4,6 +4,7 @@ import { useStore } from '../core/store'
 import { hud, live, markers, type Hud as H } from '../gameplay/hud'
 import { isTouch, settings } from '../settings/settings'
 import { Clock } from './Menu'
+import { MiniMap } from './MiniMap'
 
 const useHud = <T,>(f: (h: H) => T) => useStore(hud, f)
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -74,7 +75,7 @@ const Ammo = () => {
     <div className={`ammo${mag <= cap * 0.25 ? ' low' : ''}`}>
       <div className="ammo-n"><b>{mag}</b><span>{res}</span></div>
       <i className={re ? 're' : ''} style={{ '--f': `${(re || Math.min(1, mag / cap)) * 100}%` } as React.CSSProperties} />
-      <p>{re ? 'Reloading' : w}{n > 0 && <em>Grenade</em>}{light && <em>Light</em>}{carry && <em className="charge">Charge</em>}</p>
+      <p>{re ? 'Reloading' : w}{n > 0 && <svg viewBox="0 0 24 24" role="img" aria-label="Grenade ready"><path d="M12 9a5.5 6 0 1 0 0 12 5.5 6 0 0 0 0-12M10 9V6h4v3M14 6l4-2v5" /></svg>}{light && <svg viewBox="0 0 24 24" role="img" aria-label="Light on"><path d="M5 9h5l4-3v12l-4-3H5zM17 12h3M17 7l2-2M17 17l2 2" /></svg>}{carry && <em className="charge">Charge</em>}</p>
     </div>
   )
 }
@@ -83,9 +84,17 @@ const Prompt = () => {
   if (!t && !use) return null
   return <div className="prompt">{use > 0 ? <i style={{ '--f': `${use * 100}%` } as React.CSSProperties} aria-label={`${Math.round(use * PLANT_TIME)}`} /> : <>{!isTouch && <kbd>{key.replace('Key', '')}</kbd>}<span>{t}</span></>}</div>
 }
+const Empty = () => {
+  const mag = useHud((h) => h.mag), res = useHud((h) => h.reserve), re = useHud((h) => h.reloading), prompt = useHud((h) => h.prompt), on = useHud((h) => h.alive && h.phase === 'live')
+  return on && mag === 0 && !re && !prompt ? <div className="empty">{res > 0 ? 'Reload' : 'No ammunition'}</div> : null
+}
+const KillNotice = () => {
+  const k = useHud((h) => h.notice), on = useStore(settings, (s) => s.hud.kills)
+  return k && on ? <div key={k.n} className={`notice${k.head ? ' head' : ''}${k.points < 0 ? ' bad' : ''}`} role="status"><b>{k.title}</b><span>{k.sub}</span><em>{k.points > 0 ? '+' : '−'}{Math.abs(k.points)}</em></div> : null
+}
 const Banner = () => { const b = useHud((h) => h.banner); return b.n > 0 && b.title ? <div key={b.n} className="banner"><b>{b.title}</b>{b.sub && <span>{b.sub}</span>}</div> : null }
 const Death = () => {
-  const alive = useHud((h) => h.alive), k = useHud((h) => h.killer), r = useHud((h) => h.respawn), spec = useHud((h) => h.spectating), me = useHud((h) => h.roster.find((x) => x[0] === h.nid)), done = useHud((h) => h.phase === 'ended'), mode = useHud((h) => h.mode)
+  const alive = useHud((h) => h.alive), k = useHud((h) => h.killer), r = useHud((h) => h.respawn), spec = useHud((h) => h.spectating), me = useHud((h) => h.roster.find((x) => x[0] === h.nid)), done = useHud((h) => h.phase === 'ended' || h.scores), mode = useHud((h) => h.mode)
   if (alive || done) return null
   if (spec) return <div className="spec"><span>Watching</span><b>{spec}</b><small>{isTouch ? 'Tap fire' : 'Click'} for the next team-mate</small></div>
   if (!k) return mode === 'snd' ? <div className="death"><h2>Waiting for the next round</h2></div> : null
@@ -121,7 +130,7 @@ const Link = () => { const l = useHud((h) => h.link); return l === 'reconnecting
 export const HudLayer = () => (
   <div className="hud">
     <Scope /><Osd /><Overlay /><HitMark /><Score /><Feed /><Perf /><Prompt /><Banner /><Death /><Scores /><Link />
-    <Alive />
+    <Alive /><MiniMap /><KillNotice /><Empty />
   </div>
 )
 const Alive = () => (useHud((h) => h.alive) ? <><Vitals /><Ammo /></> : null)

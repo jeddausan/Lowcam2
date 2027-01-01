@@ -21,9 +21,12 @@
 - [x] Touch presets for 2 thumbs, 4 fingers and small hands; all fingers work at once; tapping the score opens the table
 - [x] Joining from any network with a six-character match code, link or QR code
 - [x] Quick match: list of public matches, private by default
-- [ ] The host can remove a player
+- [x] The host can remove a player, in the lobby and during a match
 - [x] Automatic rejoin after a dropped connection, and after closing the page, with the same seat and score (match code only, two minutes)
 - [ ] Another player takes over when the host leaves
+- [x] Mini map and full map: walls, team-mates, objectives, opponents who fire without a suppressor
+- [x] Kill messages with points, assists, quick kills and streaks
+- [x] Partial recovery of health (not in Search and Destroy)
 - [x] Presses shorter than one drawn frame still count
 - [x] Touch aim help (adjustable) and tilt aiming
 - [ ] Relay (TURN) for networks that block direct connections

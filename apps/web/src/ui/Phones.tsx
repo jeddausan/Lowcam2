@@ -4,6 +4,7 @@ import { audio } from '../audio/AudioEngine'
 import { useStore } from '../core/store'
 import { MAP_INFO, MODE_INFO } from '@lowcam/shared'
 import { browse, type OpenMatch } from '../networking/directory'
+import { removedFrom } from '../networking/phone'
 import type { PhoneHost } from '../networking/phone'
 import { decodeSignal } from '../networking/signal'
 import { cleanCode, isCode } from '../networking/rendezvous'
@@ -116,7 +117,7 @@ const Reply = ({ reply }: { reply: string }) => (
 const QuickMatch = ({ onBack, onHost }: { onBack: () => void; onHost: () => void }) => {
   const [list, setList] = useState<OpenMatch[] | null>(null), [bad, setBad] = useState(''), [waited, setWaited] = useState(false)
   useEffect(() => {
-    const stop = browse((l) => { setBad(''); setList(l) }, (e) => setBad(e.message)), t = setTimeout(() => setWaited(true), 3000)
+    const stop = browse((l) => { const out = removedFrom(); setBad(''); setList(l.filter((m) => !out.includes(m.code))) }, (e) => setBad(e.message)), t = setTimeout(() => setWaited(true), 3000)
     return () => { stop(); clearTimeout(t) }
   }, [])
   const free = list?.some((m) => m.players < m.max)

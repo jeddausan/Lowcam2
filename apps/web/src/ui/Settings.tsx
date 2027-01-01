@@ -63,6 +63,8 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
           <Toggle label="Bodycam picture" hint="All lens and recording effects" value={s.graphics.post} onChange={(v) => set((d) => { d.graphics.post = v })} />
           <Toggle label="Crosshair" value={s.hud.crosshair} onChange={(v) => set((d) => { d.hud.crosshair = v })} />
           <Toggle label="Hit markers" value={s.hud.hitmarker} onChange={(v) => set((d) => { d.hud.hitmarker = v })} />
+          <Toggle label="Mini map" hint="Opponents show on it when they fire without a suppressor" value={s.hud.minimap} onChange={(v) => set((d) => { d.hud.minimap = v })} />
+          <Toggle label="Kill messages" value={s.hud.kills} onChange={(v) => set((d) => { d.hud.kills = v })} />
           <Toggle label="Performance display" hint="Frame rate, ping, late packets, resolution" value={s.graphics.fps} onChange={(v) => set((d) => { d.graphics.fps = v })} />
         </>}
         {tab === 'Bodycam' && <>{cam.map(([k, n, h]) => <Slider key={k} label={n} hint={h} value={s.bodycam[k]} onChange={(v) => set((d) => { d.bodycam[k] = v })} />)}<div className="row-end"><Button onClick={() => set((d) => { d.bodycam = { ...d.bodycam, distortion: 0.1, chroma: 0, grain: 0.1, vignette: 0.2, compression: 0, blur: 0, sway: 0.25, roll: 0.1, shake: 0.3, inertia: 0.3 } })}>Calm preset</Button><Button onClick={() => set((d) => { d.bodycam = defaults().bodycam })}>Default</Button></div></>}

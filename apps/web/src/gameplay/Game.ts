@@ -1,6 +1,6 @@
 import { Color, Matrix4, Object3D, Vector3 } from 'three'
 import {
-  Act, activeWeapon, aimAngles, clamp, CMD_DT, currentSpread, dirFromAngles, dist, distXZ, eyePos, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
+  Act, activeWeapon, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
   WEAPON_IDS, WEAPONS, WPN_BOMB, WPN_FALL, WPN_GRENADE, type Cmd, type GameEvent, type MapDef, type MatchResult, type PlayerState, type RemoteRow, type RosterRow, type Snapshot, type StepSink, type Surface, type Vec3, type WeaponConfig,
 } from '@lowcam/shared'
 import { Operator } from '../animation/Operator'
@@ -16,7 +16,8 @@ import { MaterialLib, switchedLights, type Probe } from '../rendering/materials'
 import { Renderer } from '../rendering/Renderer'
 import { profile, settings, UNIFORMS } from '../settings/settings'
 import { ViewModel } from '../weapons/ViewModel'
-import { hud, initialHud, live, markers, type FeedRow, type Marker } from './hud'
+import { hud, initialHud, live, markers, mapView, type FeedRow, type Marker } from './hud'
+import { KillLog } from './kills'
 
 interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; uniform: number; reloading: boolean }
 export interface GameHooks { result: (r: MatchResult, nid: number) => void; fatal: (msg: string) => void }
@@ -55,6 +56,8 @@ export class Game {
   private step = 0
   private deadAt = 0
   private readonly deadFrom = new Vector3()
+  private deadYaw = 0
+  private readonly kills = new KillLog()
   private spec = 0
   private specHeld = false
   private exposure = 0
@@ -137,6 +140,8 @@ export class Game {
     hud.set({ mode: s.mode, map: MAP_INFO[s.map].name, nid: this.session.nid, teams: MODE_INFO[s.mode].teams, limit: s.mode === 'snd' ? Math.min(9, s.scoreLimit) : s.scoreLimit })
     markers.length = 0
     live.hurt.length = 0
+    Object.assign(mapView, { solids: collisionSolids(this.map), hills: !!this.map.terrain, bounds: this.map.bounds, mates: [], spots: [] })
+    mapView.blips.clear()
     this.r.gl.domElement.addEventListener('webglcontextlost', this.onLost)
     const take = (snap: Snapshot) => this.onSnapshot(snap)
     if (this.session instanceof NetRoom) this.session.attach(take)
@@ -310,9 +315,14 @@ export class Game {
         const row: FeedRow = { id: ++this.feedId, killer: ev.k && ev.k !== ev.v ? this.name(ev.k) : '', kteam: this.roster.get(ev.k)?.[2] ?? -1, victim: this.name(ev.v), vteam: this.roster.get(ev.v)?.[2] ?? -1, weapon: weaponName(ev.w), head: !!ev.hs, mine: ev.k === me || ev.v === me }
         hud.set({ feed: [...hud.value.feed, row].slice(-5) })
         window.setTimeout(() => hud.set({ feed: hud.value.feed.filter((f) => f.id !== row.id) }), 6000)
+        const mate = hud.value.teams && ev.k !== ev.v && row.kteam === row.vteam, note = this.kills.add(ev, me, this.now, row.victim, mate)
+        if (note) hud.set({ notice: { ...note, n: (hud.value.notice?.n ?? 0) + 1 } })
+        mapView.blips.delete(ev.v)
         if (ev.v === me) {
           this.deadAt = this.now
           this.deadFrom.copy(this.rig.position)
+          // Towards the one who fired; a fall has no direction
+          this.deadYaw = ev.dx || ev.dz ? Math.atan2(ev.dx, ev.dz) : this.rig.yaw
           this.spec = 0
           const k = this.last?.p.find((p) => p[0] === ev.k)
           hud.set({ killer: { name: row.killer, weapon: row.weapon, head: row.head, hp: k?.[15] ?? -1 } })
@@ -386,6 +396,7 @@ export class Game {
     const from = new Vector3()
     if (mine) from.copy(this.vm.muzzleWorld)
     else {
+      if (!ev.sup && (!hud.value.teams || this.roster.get(ev.n)?.[2] !== this.team)) mapView.blips.set(ev.n, { x: o.x, z: o.z, t: this.now })
       const r = this.remotes.get(ev.n), id = WEAPON_IDS[ev.w]!
       if (r && r.op.root.visible) {
         from.copy(r.op.muzzle)
@@ -529,6 +540,8 @@ export class Game {
       if (t < p.t) continue
       const k = (t - p.t) / (n.t - p.t), o = [...n.r]
       if (n.t - p.t > 0.4 || Math.hypot(n.r[1]! - p.r[1]!, n.r[3]! - p.r[3]!) > 2.5) return n.r
+      // States change when their snapshot is reached, together with the events of it
+      o[10] = p.r[10]!
       for (const j of [1, 2, 3, 6, 7, 8, 9]) o[j] = lerp(p.r[j]!, n.r[j]!, k)
       o[4] = lerpAngle(p.r[4]!, n.r[4]!, k)
       o[5] = lerp(p.r[5]!, n.r[5]!, k)
@@ -607,7 +620,8 @@ export class Game {
     const k = 1 - Math.pow(1 - clamp(t / 0.75, 0, 1), 3), floor = this.phys.ray({ x: this.pred.x, y: this.pred.y + 0.8, z: this.pred.z }, { x: 0, y: -1, z: 0 }, 6)
     const y = (floor?.y ?? this.pred.y) + 0.2
     cam.position.set(this.deadFrom.x, lerp(this.deadFrom.y, y, k * k), this.deadFrom.z)
-    cam.rotation.set(lerp(this.rig.pitch, 0.22, k), this.rig.yaw + k * 0.25, k * 1.15 + Math.sin(t * 1.3) * 0.004, 'YXZ')
+    const turn = clamp((t - 0.35) / 0.9, 0, 1)
+    cam.rotation.set(lerp(this.rig.pitch, 0.1, k), lerpAngle(this.rig.yaw, this.deadYaw, turn * turn * (3 - 2 * turn)), k * 0.5 + Math.sin(t * 1.3) * 0.004, 'YXZ')
     if (Math.abs(cam.fov - settings.value.graphics.fov) > 0.5) { cam.fov = settings.value.graphics.fov; cam.updateProjectionMatrix() }
   }
 
@@ -674,6 +688,7 @@ export class Game {
     for (const h of live.hurt) h.t -= dt * 0.8
     while (live.hurt.length && live.hurt[0]!.t <= 0) live.hurt.shift()
     this.placeMarkers(eye, dir)
+    this.updateMap(v)
     this.uiAt -= dt
     if (this.uiAt > 0) return
     this.uiAt = 0.066
@@ -688,9 +703,20 @@ export class Game {
       hp: Math.ceil(v.hp), alive: v.alive, stamina: Math.round(v.stamina * 50) / 50, stance: v.stance, weapon: w.name, mag: slot.mag, reserve: slot.reserve, cap: resolveWeapon(slot.id, slot.attach).mag, nades: v.nades, light: v.light, hasLight: slot.attach.includes('flashlight'),
       reloading: v.act === Act.RELOAD ? Math.round(clamp(v.actT / v.actDur, 0.01, 1) * 40) / 40 : 0, shells: w.shellReload, slot: v.cur + 1,
       phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
-      use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores || this.input.scoresOpen,
+      use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores || this.input.scoresOpen, mapOpen: this.input.mapOpen,
       ...(ps.hits !== pr.hits || ps.shots !== pr.shots || ps.last !== pr.last ? { range: { ...ps } } : {}),
     })
+  }
+  private updateMap(v: PlayerState) {
+    mapView.x = v.x; mapView.y = v.y; mapView.z = v.z; mapView.yaw = this.rig.yaw; mapView.now = this.now; mapView.team = this.team
+    mapView.mates.length = 0
+    // Health is only sent for team-mates
+    for (const { row } of this.remotes.values()) if (row && row[15]! >= 0 && row[10]! & RF.ALIVE) mapView.mates.push({ x: row[1]!, z: row[3]! })
+    mapView.spots.length = 0
+    if (hud.value.mode !== 'snd') return
+    const planted = this.last?.m.bomb?.state === 'planted'
+    if (!planted) for (const s of this.map.sites) mapView.spots.push({ x: s.x, z: s.z, name: s.name, hot: false })
+    if (this.bombSpot) mapView.spots.push({ x: this.bombSpot.x, z: this.bombSpot.z, name: '', hot: true })
   }
   resetRange() { this.rangeStats = { hits: 0, shots: 0, heads: 0, last: 0 }; hud.set({ range: { ...this.rangeStats } }) }
 

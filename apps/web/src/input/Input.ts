@@ -15,6 +15,8 @@ export class Input {
   scores = false
   /** Opened by touch; stays until it is tapped again. */
   scoresOpen = false
+  /** The whole map is open. */
+  mapOpen = false
   usingTouch = false
   onPause: (() => void) | null = null
   onLockLost: (() => void) | null = null
@@ -50,6 +52,7 @@ export class Input {
       if (e.code === k.crouch && c.toggleCrouch) { this.crouch = !this.crouch; this.prone = false }
       if (e.code === k.prone) { this.prone = !this.prone; this.crouch = false }
       if (e.code === k.jump || e.code === k.sprint) { this.crouch = false; this.prone = false }
+      if (e.code === k.map) this.mapOpen = !this.mapOpen
       if (e.code === k.scores) this.scores = true
     })
     on(window, 'keyup', (e) => { this.keys.delete(e.code); if (e.code === settings.value.controls.keys.scores) this.scores = false })
@@ -101,7 +104,7 @@ export class Input {
   proneToggle() { this.prone = !this.prone; this.crouch = false }
   get stance() { return this.prone ? 2 : this.crouch ? 1 : 0 }
   get aiming() { return this.aimOn }
-  release() { this.keys.clear(); this.mouse.clear(); this.touch.held.clear(); this.touch.mx = this.touch.mz = 0; this.scores = this.scoresOpen = false; this.pulses = 0; this.aimOn = false }
+  release() { this.keys.clear(); this.mouse.clear(); this.touch.held.clear(); this.touch.mx = this.touch.mz = 0; this.scores = this.scoresOpen = this.mapOpen = false; this.pulses = 0; this.aimOn = false }
   resetStance() { this.crouch = this.prone = this.aimOn = false; this.slot = 0 }
 
   private pollPad(dt: number) {

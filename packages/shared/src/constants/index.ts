@@ -5,6 +5,8 @@ export const CMD_DT = 1 / CMD_RATE
 export const INTERP_DELAY = 0.1
 export const MAX_REWIND = 0.4
 export const MAX_HP = 100
+/** Out of trouble for a while, a wounded player recovers a part. The rest takes a medical kit. Not in Search and Destroy. */
+export const RECOVERY = { after: 6, perSecond: 10, upTo: 60 }
 export const PROTOCOL_VERSION = 2
 
 export const Btn = {

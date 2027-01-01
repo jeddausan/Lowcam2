@@ -45,6 +45,30 @@ describe('dropped players', () => {
   })
 })
 
+describe('recovery', () => {
+  const wound = (o = {}) => { const d = duel(o); d.m.damage(d.b, d.a, 70, 'torso', 0, d.b.ps); return d }
+  it('starts after six quiet seconds and stops at 60', () => {
+    const { m, a, b } = wound()
+    step(m, 5.5)
+    expect(b.ps.hp).toBe(30)
+    m.damage(b, a, 5, 'torso', 0, b.ps)
+    step(m, 5.5)
+    expect(b.ps.hp).toBe(25)
+    step(m, 2)
+    expect(b.ps.hp).toBeGreaterThan(35)
+    step(m, 10)
+    expect(b.ps.hp).toBe(60)
+    expect(a.ps.hp).toBe(100)
+    m.dispose()
+  })
+  it('does not exist in Search and Destroy', () => {
+    const { m, b } = wound({ mode: 'snd' })
+    step(m, 12)
+    expect(b.ps.hp).toBe(30)
+    m.dispose()
+  })
+})
+
 describe('bot matches', () => {
   it.each(COMBAT_MAPS)('team deathmatch finishes on %s', (map) => {
     const m = new Match(settings({ map, bots: 8, scoreLimit: 12, minutes: 8 }))

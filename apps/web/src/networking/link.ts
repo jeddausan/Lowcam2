@@ -44,6 +44,6 @@ export const colyseusLink = (room: Room): Link => {
   room.onDrop(() => link.onState?.('reconnecting'))
   room.onReconnect(() => link.onState?.('ok'))
   room.onError((code, msg) => console.warn('Room error', code, msg))
-  room.onLeave((code) => link.onState?.('lost', code === 4400 ? 'The host removed you for sending invalid data.' : undefined))
+  room.onLeave((code) => link.onState?.('lost', code === 4401 ? 'The host removed you from the match.' : code === 4400 ? 'The host removed you for sending invalid data.' : undefined))
   return link
 }

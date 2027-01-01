@@ -60,6 +60,8 @@ export class PhoneHost {
   private advert: Advert | null = null
   /** Offers made to guests who asked with the match code, so that a repeated question gets the same answer. */
   private readonly asked = new Map<string, Promise<string>>()
+  /** Keys of players the host removed. */
+  private readonly out = new Set<string>()
   private readonly asks = new RateLimit(3, 10)
 
   /** `code` is empty when there is no internet: then only scanning works. */
@@ -175,7 +177,7 @@ export class PhoneHost {
         if (behind) { behind = false; const p = this.lobby.match?.players; for (const q of p?.values() ?? []) q.needWorld = true }
         ch.send(JSON.stringify([type, data]))
       },
-      kick: () => { try { ch.send('["bye","The host removed you for sending invalid data."]') } catch { /* already closed */ } setTimeout(leave, 200) },
+      kick: (byHost) => { try { if (byHost && secret) this.out.add(secret); ch.send(JSON.stringify(byHost ? ['bye', REMOVED] : ['bye', 'The host removed you for sending invalid data.'])) } catch { /* already closed */ } setTimeout(leave, 200) },
     }
     ch.onmessage = (e) => {
       if (typeof e.data === 'string' && e.data.length > MAX_MESSAGE) return leave()
@@ -185,8 +187,9 @@ export class PhoneHost {
       if (member) { this.lobby.message(id, m?.[0] ?? '', m?.[1]); return }
       const who = m?.[0] === 'join' ? JoinSchema.safeParse(m[1]) : null
       const seat = who?.success && who.data.key ? this.seats.get(who.data.key) : undefined
-      if (!who?.success || (this.lobby.full && !seat)) {
-        ch.send(JSON.stringify(['bye', who?.success ? 'That match is full.' : 'The two devices have different versions of the game. Reload both.']))
+      const out = !!who?.success && this.out.has(who.data.key ?? '')
+      if (!who?.success || out || (this.lobby.full && !seat)) {
+        ch.send(JSON.stringify(['bye', out ? REMOVED : who?.success ? 'That match is full.' : 'The two devices have different versions of the game. Reload both.']))
         setTimeout(leave, 200)
         return
       }
@@ -228,6 +231,7 @@ export class PhoneHost {
 
 /** One open connection to the host. */
 interface Conn { id: string; pc: RTCPeerConnection; ch: RTCDataChannel }
+const REMOVED = 'The host removed you from the match.'
 /** Trying again will not help. */
 class Refused extends Error {}
 
@@ -239,13 +243,13 @@ class GuestLink extends BaseLink {
   private grace = 0
   private pc!: RTCPeerConnection
   private ch!: RTCDataChannel
-  constructor(c: Conn, private readonly who: Who, private readonly redial?: () => Promise<Conn>, private readonly onEnd: () => void = () => {}) { super(c.id); this.plug(c) }
+  constructor(c: Conn, private readonly who: Who, private readonly redial?: () => Promise<Conn>, private readonly onEnd: () => void = () => {}, private readonly onRemoved: () => void = () => {}) { super(c.id); this.plug(c) }
   private plug({ pc, ch }: Conn) {
     this.pc = pc; this.ch = ch
     ch.onmessage = (e) => {
       const m = parse(e.data)
       if (!m || this.pc !== pc) return
-      if (m[0] === 'bye') this.lost(String(m[1]))
+      if (m[0] === 'bye') { if (m[1] === REMOVED) this.onRemoved(); this.lost(String(m[1])) }
       else if (m[0] === 'seat') this.id = String(m[1])
       else this.receive(m[0], m[1])
     }
@@ -356,6 +360,10 @@ const saved = (): Saved | null => {
   } catch { return null }
 }
 const save = (s: Saved | null) => { try { if (s) localStorage.setItem(SEAT, JSON.stringify(s)); else localStorage.removeItem(SEAT) } catch { /* private mode */ } }
+/** Matches this device was removed from. It stays away from them, also in Quick match. */
+const OUT = 'lowcam.removed'
+export const removedFrom = (): string[] => { try { const l = JSON.parse(localStorage.getItem(OUT) ?? '[]') as unknown; return Array.isArray(l) ? l.filter((c) => typeof c === 'string') : [] } catch { return [] } }
+const markRemoved = (code: string) => { try { localStorage.setItem(OUT, JSON.stringify([...removedFrom(), code].slice(-20))) } catch { /* private mode */ } }
 const inUse = async (key: string) => !!(await navigator.locks?.query().catch(() => null))?.held?.some((l) => l.name === SEAT + key)
 
 /** Code of a match this device was thrown out of a moment ago. Empty while another tab is still playing it. */
@@ -364,6 +372,7 @@ export const lastSeat = async () => { const s = saved(); return s && !(await inU
 /** Joins from anywhere with the match code. */
 export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => {
   if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser cannot connect to other phones.')
+  if (removedFrom().includes(code)) throw new Error(REMOVED)
   const old = saved(), mine = old?.code === code && !(await inUse(old.key)) ? old.key : hex(16)
   const c = await dial(code)
   // A second tab of the same browser must not take this seat, so it is marked while the page lives
@@ -372,5 +381,5 @@ export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => 
   const keep = () => save({ code, key: mine, at: Date.now() })
   keep()
   const beat = setInterval(keep, 5000)
-  return new NetRoom(new GuestLink(c, { ...who, key: mine }, () => dial(code), () => { clearInterval(beat); release(); if (saved()?.key === mine) save(null) }))
+  return new NetRoom(new GuestLink(c, { ...who, key: mine }, () => dial(code), () => { clearInterval(beat); release(); if (saved()?.key === mine) save(null) }, () => markRemoved(code)))
 }
