@@ -152,7 +152,8 @@ test('the view slows down across a target, and not when the help is off', async 
       const t = g.targets.filter((x) => !x.down).map((x) => x.o.position).sort((a, b) => Math.hypot(a.x - G.pred.x, a.z - G.pred.z) - Math.hypot(b.x - G.pred.x, b.z - G.pred.z))[0]!
       input.yaw = Math.atan2(G.pred.x - t.x, G.pred.z - t.z); input.pitch = -0.04
     }, assist)
-    await page.waitForTimeout(600)
+    // The help is worked out once per drawn frame, and frames are slow on a busy machine
+    await expect.poll(() => page.evaluate(() => window.lowcam.input.drag), { timeout: 15_000 })[assist ? 'toBeLessThan' : 'toBeGreaterThanOrEqual'](assist ? 0.7 : 1)
     const from = await page.evaluate(() => [window.lowcam.input.yaw, window.lowcam.input.drag] as const)
     await page.evaluate(() => {
       const el = document.querySelector('.touch')!, ev = (t: string, x: number) => el.dispatchEvent(new PointerEvent(t, { pointerId: 77, pointerType: 'touch', clientX: x, clientY: 150, bubbles: true, cancelable: true, button: 0 }))
