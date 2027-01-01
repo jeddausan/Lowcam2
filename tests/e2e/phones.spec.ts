@@ -80,12 +80,16 @@ test('a dropped player comes back into the same match', async ({ page, context, 
   const humans = () => page.evaluate(() => [...(window.lowcam.session as unknown as Inside).phone.lobby.match.players.values()].filter((p) => p.connected).map((p) => p.kills).sort())
 
   // The connection breaks: the game goes on by itself, in the same page and seat
-  await guest.evaluate(() => { (window as unknown as { same: number }).same = 1 })
+  // It takes about a second, too short to rely on seeing the message, so the connection itself keeps a record
+  await guest.evaluate(() => {
+    const w = window as unknown as { states: string[] }, link = (window.lowcam.session as unknown as { room: { onState: (s: string, why?: string) => void } }).room, was = link.onState
+    w.states = []
+    link.onState = (s, why) => { if (w.states.at(-1) !== s) w.states.push(s); was(s, why) }
+  })
   await page.evaluate(() => { for (const c of (window.lowcam.session as unknown as Inside).phone.live.values()) c.pc.close() })
-  await expect(guest.getByText('Connection dropped. Reconnecting…')).toBeVisible({ timeout: 15_000 })
-  await expect(guest.getByText('Connection dropped. Reconnecting…')).toBeHidden({ timeout: 30_000 })
+  await expect.poll(() => guest.evaluate(() => (window as unknown as { states?: string[] }).states), { timeout: 30_000 }).toEqual(['reconnecting', 'ok'])
   await playing(guest)
-  expect(await guest.evaluate(() => (window as unknown as { same?: number }).same)).toBe(1)
+  await expect(guest.getByText('Connection dropped. Reconnecting…')).toBeHidden()
   expect([await hud(guest, 'nid'), await humans()]).toEqual([nid, [0, 7]])
 
   // The page is reloaded: one tap leads back to the same seat
