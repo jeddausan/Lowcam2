@@ -427,11 +427,13 @@ export class Game {
       }
     })
   }
+  /** The last recording used. The next one always differs. */
+  private foot = 0
   private footstep(p: Vec3, gain: number, mine: boolean) {
     const g = this.phys.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: 0, y: -1, z: 0 }, 0.9)
     if (!g) return
     const s = surfaceOf(g.mat), k = s === 'metal' || s === 'wood' || s === 'dirt' ? s : 'concrete'
-    audio.play(`foot_${k}${Math.floor(Math.random() * 3)}` as Sound, { ...(mine ? {} : { at: { x: p.x, y: p.y + 0.1, z: p.z } }), bus: 'footsteps', gain: gain * (mine ? 0.4 : 1.15), vary: 0.12, ref: 2.4 })
+    audio.play(`foot_${k}${(this.foot = (this.foot + 1 + Math.floor(Math.random() * 4)) % 5)}` as Sound, { ...(mine ? {} : { at: { x: p.x, y: p.y + 0.1, z: p.z } }), bus: 'footsteps', gain: gain * (mine ? 0.4 : 1.15), vary: 0.12, ref: 2.4 })
   }
 
   private slideDust(dt: number, p: Vec3, vx: number, vz: number) {

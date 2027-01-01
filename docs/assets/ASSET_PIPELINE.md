@@ -1,13 +1,15 @@
 # Asset pipeline
 
-No asset is downloaded. Everything in `apps/web/public/assets` is generated, so there is nothing to license.
+Models, textures, maps and some sounds are generated, so there is nothing to license in them.
+Most sounds are real recordings from free libraries: [SOUND_CREDITS.md](SOUND_CREDITS.md). One of them requires a credit.
 The fonts (Barlow Condensed, B612 Mono) come from npm under the SIL Open Font License.
 
 | Folder | Made by | Needs |
 | --- | --- | --- |
 | `models/*.glb` | `npm run assets:models` | Python with `bpy`, or `blender -b -P blender/build_all.py` |
 | `textures/*.webp` | `npm run assets:textures` | numpy, scipy, Pillow |
-| `audio/*` | `npm run assets:audio` | numpy, scipy, soundfile |
+| `audio/*`, recorded | `python3 tools/build_recorded.py <download folder>` | numpy, scipy, soundfile, git, internet |
+| `audio/*`, synthesised | `npm run assets:audio` (`-- --all` also replaces the recorded ones) | numpy, scipy, soundfile |
 | `maps/*.webp` | Pictures taken in the game | |
 
 ## Models

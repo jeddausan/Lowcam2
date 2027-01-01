@@ -53,7 +53,7 @@ touch controls whose buttons can be moved.
 - Team Deathmatch, Free For All, Search and Destroy, a shooting range; five maps; up to 12 players with bots
 - Seven weapons with attachments that give something and cost something
 - Host-validated shooting with lag compensation, prediction, reconnection
-- Every model, texture and sound is made by scripts in this repository
+- Every model and texture is made by scripts in this repository; most sounds are [free recordings](docs/assets/SOUND_CREDITS.md)
 
 [FEATURE_CHECKLIST.md](FEATURE_CHECKLIST.md) lists what is done and what is not.
 

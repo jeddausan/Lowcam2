@@ -37,5 +37,5 @@
 
 ## Next
 1. Play on real devices and tune recoil, sensitivity and quality presets
-2. Judge and rework the sounds
+2. Judge the recorded sounds and their balance by ear
 3. Ragdolls, KTX2 textures
