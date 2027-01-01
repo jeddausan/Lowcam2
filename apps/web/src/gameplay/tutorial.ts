@@ -1,4 +1,4 @@
-import { Act, type PlayerState } from '@lowcam/shared'
+import { Act, lerpAngle, type PlayerState } from '@lowcam/shared'
 import { Store } from '../core/store'
 import { isTouch, settings, type Action } from '../settings/settings'
 
@@ -51,9 +51,9 @@ export class Tutorial {
       return
     }
     const moved = Math.hypot(now.x - o.x, now.z - o.z)
-    if (this.step === 0) this.turned += Math.min(1, Math.abs(now.yaw - o.yaw) + Math.abs(now.pitch - o.pitch))
+    if (this.step === 0) this.turned += Math.abs(lerpAngle(0, now.yaw - o.yaw, 1)) + Math.abs(now.pitch - o.pitch)
     // A respawn is not a walk
-    if (this.step === 1 && moved < 1) this.walked += moved
+    if (this.step === 1 && moved < 4) this.walked += moved
     if (this.step === 2 && p.slide > 0) this.slid = true
     // A reload during the shooting step counts as well, because a full magazine cannot be reloaded again
     if (this.step >= 3 && o.act === Act.RELOAD && now.mag > o.mag) this.reloaded = true
