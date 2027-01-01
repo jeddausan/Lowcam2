@@ -14,8 +14,11 @@
 
 - Lighting and picture: bounced sunlight in the bake, new sky and sun per map, outline light on people, sharpening, colour grade and glow on every quality. Phones render at up to 1.35 times the screen's CSS size (was 0.85) and fall back by themselves. Same size in software rendering: 97 ms before, 139 ms now; lowest step 41 ms before, 50 ms now.
 - Rendering: static props and walls share one mesh per texture and area, shadows refresh every 2nd or 3rd frame below High. Draw calls in the same view: 434 to 140 (Industrial) and 453 to 167 (Abandoned), same picture
+- Slide: trigger, cooldown, stamina, low ceilings, jumping and shooting out of it (unit tests); by touch during a sprint (browser test)
+- Joining by code starts a second attempt when the first connection leads nowhere (browser test)
 
 ## Not checked yet
+- **One failed join on GitHub**: after the lighting update the rejoin test once saw no guest within 25 s. 24 repeats here all worked, the cause is not proven. Failed browser tests now keep their screenshots
 - **Tilt aiming on a real phone**: only the maths is tested
 - **Two really different networks** (Wi-Fi to mobile data): the test machine has no such second network
 - **Phone hosting on real phones**: camera scanning, Wi-Fi behaviour, and whether a phone is fast enough to host

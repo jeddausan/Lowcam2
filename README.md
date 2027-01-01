@@ -44,7 +44,7 @@ Open the second one on every other device, or open **Multiplayer → New match**
 Nothing has to be installed on the phones. If a device cannot connect, see
 [docs/deployment/DEPLOYMENT.md](docs/deployment/DEPLOYMENT.md).
 
-**Controls:** WASD move, mouse look, left fire, right aim, R reload, Shift sprint, C crouch, Z prone, Q/E lean,
+**Controls:** WASD move, mouse look, left fire, right aim, R reload, Shift sprint, C crouch (slides while sprinting), Z prone, Q/E lean,
 F use, G grenade, T light, 1/2 or wheel switch, Tab scores. Everything can be changed in Settings. Phones get
 touch controls whose buttons can be moved.
 

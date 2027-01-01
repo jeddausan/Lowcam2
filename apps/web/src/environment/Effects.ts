@@ -138,6 +138,11 @@ export class Effects {
     }
     for (let i = 0; i < 2; i++) this.dust.add({ x: at.x, y: at.y, z: at.z, vx: dir.x * 2 + Math.random() * 0.4, vy: dir.y * 2 + 0.3, vz: dir.z * 2 + Math.random() * 0.4, drag: 4, max: 0.5, s0: 0.06, s1: 0.4, ...this.tint([0.6, 0.6, 0.6], at), a: 0.13 })
   }
+  /** Dust that a sliding body pushes along. */
+  scuff(p: Vec3, vx: number, vz: number, s: Surface) {
+    const c = this.tint(DUST[s], { x: p.x, y: p.y + 0.3, z: p.z }), r = () => Math.random() - 0.5
+    this.dust.add({ x: p.x + r() * 0.3, y: p.y, z: p.z + r() * 0.3, vx: vx * 0.35 + r(), vy: 0.3 + Math.random() * 0.7, vz: vz * 0.35 + r(), drag: 3, grav: 0.1, max: 0.5 + Math.random() * 0.5, s0: 0.08, s1: s === 'dirt' ? 0.75 : 0.5, ...c, a: s === 'dirt' ? 0.34 : 0.2 })
+  }
   tracer(from: Vector3, to: Vector3) {
     const len = from.distanceTo(to)
     if (len < 4) return

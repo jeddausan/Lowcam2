@@ -234,6 +234,8 @@ interface Conn { id: string; pc: RTCPeerConnection; ch: RTCDataChannel }
 const REMOVED = 'The host removed you from the match.'
 /** Trying again will not help. */
 class Refused extends Error {}
+/** Host and guest found each other, but no direct connection came up. */
+class NoPath extends Error {}
 
 const RETRY_MS = 6000, GIVE_UP_MS = 110_000
 /** A guest's seat. With `redial` a lost connection is replaced by a new one and the game goes on. */
@@ -301,7 +303,7 @@ class GuestLink extends BaseLink {
 }
 
 const CONNECT_MS = 25_000, ANSWER_MS = 15_000, ASK_MS = 2500
-const answer = async (text: string, online: boolean) => {
+const answer = async (text: string, online: boolean, connectMs = CONNECT_MS) => {
   const offer = decodeSignal(text, online)
   if (!offer || offer.kind !== 'offer') throw new Error('That is not a LOWCAM invitation.')
   if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser cannot connect to other phones.')
@@ -312,7 +314,7 @@ const answer = async (text: string, online: boolean) => {
   await pc.setLocalDescription(await pc.createAnswer())
   let reply: string
   try { reply = encodeSignal(await localSignal(pc, 'answer', online, offer.ufrag)) } catch (e) { pc.close(); throw e }
-  const timeout = new Promise<never>((_, no) => { timer = window.setTimeout(() => { if (!cancelled) { pc.close(); no(new Error(online ? 'These two networks do not allow a direct connection. Try another Wi-Fi, mobile data, or the hotspot of one phone.' : 'The host did not scan the reply in time.')) } }, online ? CONNECT_MS : 5 * 60_000) })
+  const timeout = new Promise<never>((_, no) => { timer = window.setTimeout(() => { if (!cancelled) { pc.close(); no(online ? new NoPath('These two networks do not allow a direct connection. Try another Wi-Fi, mobile data, or the hotspot of one phone.') : new Error('The host did not scan the reply in time.')) } }, online ? connectMs : 5 * 60_000) })
   const conn = Promise.race([channel, timeout]).then((ch): Conn => { clearTimeout(timer); return { id: offer.ufrag, pc, ch } })
   return { reply, conn, cancel: () => { cancelled = true; clearTimeout(timer); pc.close() } }
 }
@@ -326,7 +328,7 @@ export const answerInvite = async (text: string, who: Who): Promise<Joining> => 
 const hex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
 const REFUSED: Record<Refusal, string> = { full: 'That match is full.', version: 'The two devices have different versions of the game. Close and open it again on both.', busy: 'The host is busy. Try again in a moment.' }
 /** Finds the host that owns the code and connects to it. */
-const dial = async (code: string): Promise<Conn> => {
+const dial = async (code: string, connectMs?: number): Promise<Conn> => {
   const me = hex(8)
   let resend: ReturnType<typeof setInterval> | undefined, heard: (offer: string) => void = () => {}, refuse: (e: Error) => void = () => {}
   const offer = new Promise<string>((ok, no) => { heard = ok; refuse = no })
@@ -341,7 +343,7 @@ const dial = async (code: string): Promise<Conn> => {
     ask()
     const text = await offer
     clearInterval(again); clearTimeout(late)
-    const a = await answer(text, true)
+    const a = await answer(text, true, connectMs)
     // Nobody confirms these messages; the host ignores a repeated one
     const reply = () => meeting.send({ t: 'answer', from: me, s: a.reply })
     reply()
@@ -374,7 +376,8 @@ export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => 
   if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser cannot connect to other phones.')
   if (removedFrom().includes(code)) throw new Error(REMOVED)
   const old = saved(), mine = old?.code === code && !(await inUse(old.key)) ? old.key : hex(16)
-  const c = await dial(code)
+  // A first attempt that leads nowhere is often just bad luck, so a second one starts with fresh addresses
+  const c = await dial(code, 9000).catch((e: unknown) => { if (e instanceof NoPath) return dial(code); throw e })
   // A second tab of the same browser must not take this seat, so it is marked while the page lives
   let release = () => {}
   void navigator.locks?.request(SEAT + mine, () => new Promise<void>((r) => { release = r })).catch(() => {})

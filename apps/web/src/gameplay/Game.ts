@@ -1,6 +1,6 @@
 import { Color, Matrix4, Object3D, Vector3 } from 'three'
 import {
-  Act, activeWeapon, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
+  Act, activeWeapon, canSlide, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
   WEAPON_IDS, WEAPONS, WPN_BOMB, WPN_FALL, WPN_GRENADE, type Cmd, type GameEvent, type MapDef, type MatchResult, type PlayerState, type RemoteRow, type RosterRow, type Snapshot, type StepSink, type Surface, type Vec3, type WeaponConfig,
 } from '@lowcam/shared'
 import { Operator } from '../animation/Operator'
@@ -20,7 +20,7 @@ import { ViewModel } from '../weapons/ViewModel'
 import { hud, initialHud, live, markers, mapView, type FeedRow, type Marker } from './hud'
 import { KillLog } from './kills'
 
-interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; uniform: number; reloading: boolean }
+interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; uniform: number; reloading: boolean; sliding: boolean }
 export interface GameHooks { result: (r: MatchResult, nid: number) => void; fatal: (msg: string) => void }
 
 const weaponName = (w: number) => (w === WPN_GRENADE ? 'Grenade' : w === WPN_BOMB ? 'Charge' : w === WPN_FALL ? 'Fall' : (WEAPONS[WEAPON_IDS[w]!]?.name ?? ''))
@@ -184,7 +184,7 @@ export class Game {
       if (!r) {
         const info = this.roster.get(row[0]!)
         const op = new Operator(this.models, this.mats, this.uniformOf(row[0]!))
-        r = { op, buf: [], step: 0, probeAt: 0, seen: 0, row: null, name: info?.[1] ?? '', hp: 100, uniform: this.uniformOf(row[0]!), reloading: false }
+        r = { op, buf: [], step: 0, probeAt: 0, seen: 0, row: null, name: info?.[1] ?? '', hp: 100, uniform: this.uniformOf(row[0]!), reloading: false, sliding: false }
         this.remotes.set(row[0]!, r)
         this.r.scene.add(op.root)
       }
@@ -264,6 +264,7 @@ export class Game {
     cycle: () => { audio.play(activeWeapon(this.pred).cls === 'Shotgun' ? 'pump' : 'bolt', { bus: 'weapons', gain: 0.65, delay: 0.12 }); window.setTimeout(() => { if (!this.stop) this.eject() }, 380) },
     throw: () => audio.play('cloth', { bus: 'weapons', gain: 0.7 }),
     jump: () => audio.play('cloth', { bus: 'footsteps', gain: 0.5 }),
+    slide: () => { this.rig.shake(0.16); audio.play('slide', { bus: 'footsteps', gain: 0.75, vary: 0.08 }) },
     land: (v) => { this.rig.land(v); audio.play('land', { bus: 'footsteps', gain: clamp(v / 9, 0.25, 1) }); this.footstep(this.pred, 0.7, true) },
   }
   private eject() {
@@ -433,6 +434,12 @@ export class Game {
     audio.play(`foot_${k}${Math.floor(Math.random() * 3)}` as Sound, { ...(mine ? {} : { at: { x: p.x, y: p.y + 0.1, z: p.z } }), bus: 'footsteps', gain: gain * (mine ? 0.4 : 1.15), vary: 0.12, ref: 2.4 })
   }
 
+  private slideDust(dt: number, p: Vec3, vx: number, vz: number) {
+    if (Math.random() > dt * 45) return
+    const g = this.phys.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: 0, y: -1, z: 0 }, 0.9)
+    if (g) this.fx.scuff({ x: p.x + vx * 0.06, y: p.y + 0.05, z: p.z + vz * 0.06 }, vx, vz, surfaceOf(g.mat))
+  }
+
   // ---- Frame ------------------------------------------------------------------------------------
   private frame(real: number) {
     const paused = this.paused, dt = Math.min(real, 0.1)
@@ -472,6 +479,8 @@ export class Game {
       }
       this.step = ph
     }
+
+    if (v.slide > 0 && v.alive) this.slideDust(dt, v, v.vx, v.vz)
 
     const cam = this.r.camera, eye = eyePos(v)
     this.lighting(dt, cam.position)
@@ -570,7 +579,13 @@ export class Game {
         r.op.probe.value.lerp(_c, 0.6)
       }
       const sp = Math.hypot(row[8]!, row[9]!)
-      if (alive && row[10]! & RF.GROUND && sp > 0.5 && far < 40) {
+      const sliding = alive && !!(row[10]! & RF.SLIDE)
+      if (sliding && far < 40) {
+        if (!r.sliding) audio.play('slide', { at: { x: row[1]!, y: row[2]! + 0.1, z: row[3]! }, bus: 'footsteps', gain: 1.1, vary: 0.08, ref: 3 })
+        this.slideDust(dt, { x: row[1]!, y: row[2]!, z: row[3]! }, row[8]!, row[9]!)
+      }
+      r.sliding = sliding
+      if (alive && !sliding && row[10]! & RF.GROUND && sp > 0.5 && far < 40) {
         const before = Math.floor(r.step)
         r.step += (sp * dt) / (sp > 5 ? 1.57 : 1.34)
         if (Math.floor(r.step) !== before) this.footstep({ x: row[1]!, y: row[2]!, z: row[3]! }, sp > 5 ? 1.2 : sp > 3.4 ? 0.85 : 0.22, false)
@@ -701,7 +716,7 @@ export class Game {
     const same = (a: readonly number[], b: readonly number[]) => a[0] === b[0] && a[1] === b[1]
     const ps = this.rangeStats, pr = hud.value.range
     hud.set({
-      hp: Math.ceil(v.hp), alive: v.alive, stamina: Math.round(v.stamina * 50) / 50, stance: v.stance, weapon: w.name, mag: slot.mag, reserve: slot.reserve, cap: resolveWeapon(slot.id, slot.attach).mag, nades: v.nades, light: v.light, hasLight: slot.attach.includes('flashlight'),
+      hp: Math.ceil(v.hp), alive: v.alive, stamina: Math.round(v.stamina * 50) / 50, stance: v.stance, slide: v.slide > 0 ? 2 : canSlide(v) ? 1 : 0, weapon: w.name, mag: slot.mag, reserve: slot.reserve, cap: resolveWeapon(slot.id, slot.attach).mag, nades: v.nades, light: v.light, hasLight: slot.attach.includes('flashlight'),
       reloading: v.act === Act.RELOAD ? Math.round(clamp(v.actT / v.actDur, 0.01, 1) * 40) / 40 : 0, shells: w.shellReload, slot: v.cur + 1,
       phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
       use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores || this.input.scoresOpen, mapOpen: this.input.mapOpen,

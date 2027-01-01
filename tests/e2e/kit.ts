@@ -5,7 +5,7 @@ import type { Input } from '../../apps/web/src/input/Input'
 import type { LocalSession } from '../../apps/web/src/networking/session'
 import type { settings } from '../../apps/web/src/settings/settings'
 
-declare global { interface Window { lowcam: { game: Game; input: Input; session: LocalSession; hud: { value: Hud }; settings: typeof settings } } }
+declare global { interface Window { lowcam: { game: Game; input: Input; session: LocalSession; hud: { value: Hud; subscribe(f: () => void): () => void }; settings: typeof settings } } }
 
 /** Fails the test if the page logs an error or throws. */
 export const watch = (page: Page) => {

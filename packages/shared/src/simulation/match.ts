@@ -497,7 +497,7 @@ export class Match {
   }
   private rowOf(p: MatchPlayer, mate: boolean): RemoteRow {
     const s = p.ps, w = s.slots[s.cur as 0 | 1]
-    const f = (s.alive ? RF.ALIVE : 0) | (s.sprint > 0.5 ? RF.SPRINT : 0) | (s.grounded ? RF.GROUND : 0) | (s.light ? RF.LIGHT : 0) | (s.ads > 0.5 ? RF.ADS : 0) | (s.magOut ? RF.MAGOUT : 0) | (p.useProgress > 0 ? RF.BUSY : 0)
+    const f = (s.alive ? RF.ALIVE : 0) | (s.sprint > 0.5 ? RF.SPRINT : 0) | (s.grounded ? RF.GROUND : 0) | (s.light ? RF.LIGHT : 0) | (s.ads > 0.5 ? RF.ADS : 0) | (s.magOut ? RF.MAGOUT : 0) | (p.useProgress > 0 ? RF.BUSY : 0) | (s.slide > 0 ? RF.SLIDE : 0)
     return [p.nid, r3(s.x), r3(s.y), r3(s.z), r3(s.yaw), r3(s.pitch + s.rp), r2(s.h), r2(s.lean), r2(s.vx), r2(s.vz), f, WEAPON_IDS.indexOf(w.id), attachMask(w.attach), s.act, r2(Math.min(1, s.actT / s.actDur)), mate ? Math.round(s.hp) : -1, p.loadout.skin]
   }
   /** Interest management: an enemy is only sent while he could plausibly be seen or heard. */

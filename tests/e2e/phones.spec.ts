@@ -11,14 +11,14 @@ const fakeCamera = (page: Page) => page.addInitScript(() => {
 })
 
 /** Stands in for the online meeting place, so that the tests need no internet. */
-const meetingPlace = () => {
+const meetingPlace = (drop: (note: Record<string, unknown>) => boolean = () => false) => {
   const rooms = new Map<string, Set<WebSocketRoute>>()
   return (context: BrowserContext) => context.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw)) as { topic: string; event: string; ref: string; payload: unknown }, all = rooms.get(m.topic) ?? new Set()
       rooms.set(m.topic, all)
       if (m.event === 'phx_join') { all.add(ws); ws.send(JSON.stringify({ topic: m.topic, event: 'phx_reply', ref: m.ref, payload: { status: 'ok', response: {} } })) }
-      if (m.event === 'broadcast') for (const o of all) if (o !== ws) o.send(JSON.stringify({ topic: m.topic, event: 'broadcast', ref: null, payload: m.payload }))
+      if (m.event === 'broadcast' && !drop((m.payload as { payload: Record<string, unknown> }).payload)) for (const o of all) if (o !== ws) o.send(JSON.stringify({ topic: m.topic, event: 'broadcast', ref: null, payload: m.payload }))
     })
   })
 }
@@ -134,6 +134,25 @@ test('the host removes a player, who cannot come back', async ({ page, context, 
   await expect(guest.getByText('The host removed you from the match.')).toBeVisible()
   await guest.waitForTimeout(1500)
   await expect.poll(() => page.evaluate(() => window.lowcam.hud.value.roster.filter((r) => !r[3]).length)).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('joining starts over by itself when the first connection leads nowhere', async ({ page, context, browser }) => {
+  // The first guest id is never answered back to the host, as if the two networks had missed each other
+  const guests: unknown[] = [], meet = meetingPlace((n) => { if (n.t === 'hi' && !guests.includes(n.from)) guests.push(n.from); return n.t === 'answer' && n.from === guests[0] })
+  const other = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
+  await meet(context); await meet(other)
+  const guest = await other.newPage(), errors = watch(guest)
+  await Promise.all([page, guest].map((p) => open(p)))
+  await page.getByRole('button', { name: 'Multiplayer' }).click()
+  await page.getByRole('button', { name: /^Host/ }).click()
+  await page.getByRole('button', { name: 'Open lobby' }).click()
+  const code = (await page.locator('.invite strong').textContent())!
+  await guest.getByRole('button', { name: 'Multiplayer' }).click()
+  await guest.getByLabel('Match code').fill(code)
+  await guest.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(page.locator('.person')).toHaveCount(2, { timeout: 30_000 })
+  expect(guests).toHaveLength(2)
   expect(errors).toEqual([])
 })
 

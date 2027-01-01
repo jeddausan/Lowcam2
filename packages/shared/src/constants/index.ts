@@ -7,7 +7,7 @@ export const MAX_REWIND = 0.4
 export const MAX_HP = 100
 /** Out of trouble for a while, a wounded player recovers a part. The rest takes a medical kit. Not in Search and Destroy. */
 export const RECOVERY = { after: 6, perSecond: 10, upTo: 60 }
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 export const Btn = {
   FIRE: 1, AIM: 2, RELOAD: 4, JUMP: 8, CROUCH: 16, PRONE: 32, SPRINT: 64, WALK: 128,
@@ -23,6 +23,8 @@ export const PLAYER_RADIUS = 0.3
 export const MOVE = {
   walk: 3.1, run: 4.4, sprint: 6.0, crouch: 1.9, prone: 0.8, adsFactor: 0.62,
   accel: 38, decel: 30, airAccel: 6, gravity: 16.5, jump: 5.1,
+  /** A slide: push at the start, seconds, body height, pause before the next one. */
+  slideBoost: 1.22, slideTime: 0.85, slideHeight: 1.05, slideCool: 0.7, staminaSlide: 0.15,
   staminaDrain: 0.13, staminaRegen: 0.16, staminaJump: 0.12,
 }
 export const USE_RANGE = 2.2

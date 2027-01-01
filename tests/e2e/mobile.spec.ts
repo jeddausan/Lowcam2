@@ -218,3 +218,32 @@ test('mini map, kill message and a clear screen while dead', async ({ page }) =>
   await expect(page.locator('.tb.fire')).toBeHidden()
   await expect(page.locator('.tb.fire')).toBeVisible({ timeout: 15_000 })
 })
+
+test('the crouch button slides during a sprint, and the sprint goes on', async ({ page }) => {
+  await open(page)
+  await lowQuality(page)
+  await page.getByRole('button', { name: 'Training' }).tap()
+  await playing(page)
+  // Out on the range, where there is room to run
+  await page.evaluate(() => {
+    const L = window.lowcam, m = (L.session as unknown as { match: { players: Map<number, { bot: unknown; ps: { x: number; z: number } }> } }).match
+    Object.assign([...m.players.values()].find((p) => !p.bot)!.ps, { x: 6, z: -8 })
+    L.input.yaw = 0
+    const w = window as unknown as { slides: number[] }
+    w.slides = [L.hud.value.slide]
+    L.hud.subscribe(() => { const v = L.hud.value.slide; if (w.slides.at(-1) !== v) w.slides.push(v) })
+  })
+  const { width, height } = page.viewportSize()!, cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x, y]) => ({ id, x, y })) })
+  const x = width * 0.18, y = height * 0.6, c = (await page.locator('.tb.crouch').boundingBox())!, up: [number, number, number] = [1, x, y - height * 0.3]
+  await touch('touchStart', [[1, x, y]]); await touch('touchMove', [up])
+  await expect(page.locator('.tb.crouch.slide')).toBeVisible({ timeout: 15_000 })
+  const tap: [number, number, number] = [2, c.x + c.width / 2, c.y + c.height / 2]
+  await touch('touchStart', [up, tap])
+  await touch('touchEnd', [tap])
+  const slides = () => page.evaluate(() => (window as unknown as { slides: number[] }).slides.join())
+  await expect.poll(slides, { timeout: 15_000 }).toMatch(/1,2,0/)
+  await expect.poll(() => page.evaluate(() => window.lowcam.game.pred.sprint), { timeout: 15_000 }).toBeGreaterThan(0.5)
+  expect(await hud(page, 'stance')).toBe(0)
+  await touch('touchEnd', [])
+})

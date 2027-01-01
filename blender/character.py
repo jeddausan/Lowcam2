@@ -183,6 +183,31 @@ def animate(arm):
     A.action("jump", 20, lambda t: (key([(0, {**stand, "thigh_l": (40, 0, 0), "shin_l": (-70, 0, 0), "thigh_r": (30, 0, 0), "shin_r": (-70, 0, 0)}, (0, 0, 0)), (0.4, air, (0, 0.05, 0)), (1, air, (0, 0.05, 0))], t)), 2, False)
     A.action("land", 14, lambda t: key([(0, {**stand, "thigh_l": (62, 0, -5), "shin_l": (-88, 0, 0), "foot_l": (26, 0, 0), "thigh_r": (44, 0, 6), "shin_r": (-86, 0, 0), "foot_r": (40, 0, 0), "spine": (-16, 0, 0)}, (0, 0, 0)), (1, stand, (0, 0, 0))], t)[0])
 
+    # Falling: legs search for the ground
+    def fall(t):
+        s = math.sin(t * tau)
+        return {**air, "thigh_l": (36 + 9 * s, 0, -6), "shin_l": (-52 - 8 * s, 0, 0), "thigh_r": (12 - 9 * s, 0, 8), "shin_r": (-44 + 8 * s, 0, 0), "spine": (-5, 0, 2 * s)}, (0, 0.05, 0)
+    A.action("fall", 24, fall, 2, False)
+    low = {**stand, "thigh_l": (96, 0, -8), "shin_l": (-118, 0, 0), "foot_l": (24, 0, 0), "thigh_r": (62, 0, 12), "shin_r": (-124, 0, 0), "foot_r": (60, 0, 0), "spine": (-24, 0, 0), "chest": (-16, -6, 0), "neck": (26, 6, 0)}
+    A.action("land_hard", 22, lambda t: key([(0, {**stand, "thigh_l": (50, 0, -5), "shin_l": (-70, 0, 0), "foot_l": (20, 0, 0), "thigh_r": (36, 0, 6), "shin_r": (-70, 0, 0), "foot_r": (34, 0, 0)}, (0, 0, 0)), (0.28, low, (0, 0, 0)), (0.45, low, (0, 0, 0)), (1, stand, (0, 0, 0))], t)[0])
+
+    # Turning on the spot: short steps
+    def step(t):
+        p = dict(stand)
+        for s, q in (("l", t * tau), ("r", t * tau + math.pi)):
+            up, (a, b, c), (k, _, _), f = max(0.0, math.sin(q)), stand[f"thigh_{s}"], stand[f"shin_{s}"], stand[f"foot_{s}"]
+            p[f"thigh_{s}"] = (a + 20 * up, b, c)
+            p[f"shin_{s}"] = (k - 38 * up, 0, 0)
+            p[f"foot_{s}"] = (f[0] + 12 * up, f[1], f[2])
+        return p
+    A.action("step", 18, step)
+
+    # Sliding on the right hip: left leg ahead, right leg folded below
+    def slide(t):
+        s, c = math.sin(t * tau), math.cos(t * tau * 2)
+        return {"hips": (20 + s, 10, 5), "spine": (-7, -5, -3 + s), "chest": (-9 + 0.8 * c, -6, -2), "neck": (2, 6, 0), "thigh_l": (65 + 1.5 * s, 0, -5), "shin_l": (-12 - 2 * c, 0, 0), "foot_l": (4, 0, 0), "thigh_r": (71, 0, 26), "shin_r": (-128, 0, 0), "foot_r": (-14, 0, 0), "arm_l": (40, 0, 0), "arm_r": (30, 0, 0), "fore_l": (60, 0, 0), "fore_r": (70, 0, 0)}, (0.02, -0.66 + 0.006 * c, 0.1)
+    A.action("slide", 24, slide, 2, False)
+
     limp = {"arm_l": (20, 0, -58), "arm_r": (-10, 0, 74), "fore_l": (34, 0, 0), "fore_r": (22, 0, 0)}
     buckle = {**stand, "thigh_l": (50, 0, -8), "shin_l": (-84, 0, 0), "thigh_r": (28, 0, 12), "shin_r": (-92, 0, 0), "spine": (8, 0, 6), "chest": (6, 0, 8), "neck": (-14, 0, 10), "arm_l": (20, 0, -30), "arm_r": (10, 0, 34), "fore_l": (40, 0, 0), "fore_r": (30, 0, 0)}
     back = {"hips": (88, 0, 0), "spine": (-6, 4, 0), "chest": (4, 6, 0), "neck": (-6, 30, 0), "thigh_l": (22, 0, -16), "shin_l": (-40, 0, 0), "thigh_r": (2, 0, 14), "shin_r": (-6, 0, 0), "foot_l": (-20, 0, 0), "foot_r": (-24, 0, 0), **limp}

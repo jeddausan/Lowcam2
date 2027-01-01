@@ -75,7 +75,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
           <Slider label="Gamepad sensitivity" value={s.controls.padSens} min={0.2} max={3} format={(v) => v.toFixed(2)} onChange={(v) => set((d) => { d.controls.padSens = v })} />
           <Toggle label="Invert vertical look" value={s.controls.invertY} onChange={(v) => set((d) => { d.controls.invertY = v })} />
           <Toggle label="Aim: press instead of hold" value={s.controls.toggleAim} onChange={(v) => set((d) => { d.controls.toggleAim = v })} />
-          <Toggle label="Crouch: press instead of hold" value={s.controls.toggleCrouch} onChange={(v) => set((d) => { d.controls.toggleCrouch = v })} />
+          <Toggle label="Crouch: press instead of hold" hint="While sprinting, crouch makes you slide" value={s.controls.toggleCrouch} onChange={(v) => set((d) => { d.controls.toggleCrouch = v })} />
           {(Object.keys(DEFAULT_KEYS) as Action[]).map((a) => <KeyBind key={a} a={a} />)}
           <div className="row-end"><Button onClick={() => set((d) => { d.controls.keys = { ...DEFAULT_KEYS } })}>Reset keys</Button></div>
         </>}

@@ -118,6 +118,18 @@ def handling():
     save("cloth", bp(white(0.4), 500, 3400) * np.sin(np.pi * T(0.4) / 0.4) ** 2 * (0.6 + 0.4 * np.sin(T(0.4) * 70)), 0.35)
 
 
+def movement():
+    # Own random numbers, so that adding this leaves every other sound as it is
+    r = np.random.default_rng(77)
+    d, t = 0.95, T(0.95)
+    n = lambda: r.standard_normal(len(t))
+    grit = bp(n(), 700, 4800) * np.abs(lp(n(), 38)) * 9
+    x = bp(n(), 260, 2100) * 0.8 + grit * 0.5 + lp(n(), 240) * 0.9
+    x *= np.minimum(1, t / 0.03) * np.exp(-t / 0.36) * np.clip((d - t) / 0.25, 0, 1)
+    thump = lp(n(), 210) * env(d, 0.003, 0.05) * 1.6
+    save("slide", x + thump, 0.7, 0.1)
+
+
 def impacts():
     for i in range(2):
         d = 0.35
@@ -196,4 +208,4 @@ def ambience():
 
 
 if __name__ == "__main__":
-    weapons(); handling(); impacts(); interface(); ambience()
+    weapons(); handling(); movement(); impacts(); interface(); ambience()

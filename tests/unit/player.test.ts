@@ -29,6 +29,57 @@ describe('movement', () => {
     run(p, w, 0.05, { mz: 1, b: Btn.SPRINT | Btn.FIRE }, { fire: () => shots++ })
     expect(shots).toBe(0)
   })
+  const sprinting = (secs = 0.8) => { const p = player(); p.z = 15; run(p, w, secs, { mz: 1, b: Btn.SPRINT }); return p }
+  it('slides when crouch is pressed in a sprint, then goes on', () => {
+    const p = sprinting(), from = p.z, before = p.stamina
+    let slides = 0
+    run(p, w, 1 / 60, { mz: 1, b: Btn.SPRINT | Btn.CROUCH }, { slide: () => slides++ })
+    expect(p.slide).toBeGreaterThan(0)
+    expect(Math.hypot(p.vx, p.vz)).toBeGreaterThan(MOVE.sprint)
+    expect(p.stamina).toBeLessThan(before)
+    run(p, w, 0.4, { mz: 1, b: Btn.SPRINT })
+    expect(p.h).toBeCloseTo(MOVE.slideHeight, 1)
+    run(p, w, 0.5, { mz: 1, b: Btn.SPRINT }, { slide: () => slides++ })
+    expect(p.slide).toBe(0)
+    expect(from - p.z).toBeGreaterThan(3.5)
+    expect(from - p.z).toBeLessThan(6.5)
+    run(p, w, 0.8, { mz: 1, b: Btn.SPRINT })
+    expect([slides, p.stance]).toEqual([1, 0])
+    expect(Math.hypot(p.vx, p.vz)).toBeGreaterThan(5)
+  })
+  it('does not slide from walking, or again at once, or without stamina', () => {
+    const walk = player()
+    run(walk, w, 0.5, { mz: 1 }); run(walk, w, 0.1, { mz: 1, b: Btn.CROUCH })
+    expect(walk.slide).toBe(0)
+    const tired = sprinting()
+    tired.stamina = 0.1
+    run(tired, w, 1 / 60, { mz: 1, b: Btn.SPRINT | Btn.CROUCH })
+    expect(tired.slide).toBe(0)
+    // Mashing crouch is no faster than sprinting
+    const a = player(), b = player()
+    a.z = b.z = 15
+    for (let i = 0; i < 60 * 3; i++) { run(a, w, 1 / 60, { mz: 1, b: Btn.SPRINT | (i % 2 ? Btn.CROUCH : 0) }); run(b, w, 1 / 60, { mz: 1, b: Btn.SPRINT }) }
+    expect(b.z - a.z).toBeLessThan(1)
+  })
+  it('allows shooting and jumping out of a slide, but not through low ceilings', () => {
+    const p = sprinting()
+    run(p, w, 1 / 60, { mz: 1, b: Btn.SPRINT | Btn.CROUCH })
+    let shots = 0
+    run(p, w, 0.4, { mz: 1, b: Btn.FIRE }, { fire: () => shots++ })
+    expect(shots).toBeGreaterThan(0)
+    run(p, w, 1 / 60, { b: Btn.JUMP })
+    expect([p.slide, p.vy > 3]).toEqual([0, true])
+    // The ceiling over x 11-19, z -4-4 is 1.35 m high: a slide fits below it, standing up does not
+    const low = player()
+    low.x = 15; low.z = 9.5
+    run(low, w, 0.8, { mz: 1, b: Btn.SPRINT })
+    run(low, w, 1 / 60, { mz: 1, b: Btn.SPRINT | Btn.CROUCH })
+    run(low, w, 0.8, { mz: 1, b: Btn.SPRINT })
+    expect(low.z).toBeLessThan(4)
+    run(low, w, 0.3, {}); run(low, w, 1 / 60, { b: Btn.JUMP })
+    expect(low.h).toBeLessThan(1.35)
+    expect(low.y).toBeLessThan(0.05)
+  })
   it('jumps and lands', () => {
     const p = player()
     let top = 0, landed = 0

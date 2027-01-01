@@ -5,7 +5,7 @@ import type { Notice } from './kills'
 export interface FeedRow { id: number; killer: string; kteam: number; victim: string; vteam: number; weapon: string; head: boolean; mine: boolean }
 export const initialHud = () => ({
   mode: 'tdm' as ModeId, map: '', nid: 0, team: 0, teams: true,
-  hp: 100, alive: true, stamina: 1, stance: 0, weapon: '', mag: 0, reserve: 0, cap: 1, nades: 0, light: false, hasLight: false, reloading: 0, shells: false,
+  hp: 100, alive: true, stamina: 1, stance: 0, /** 1 = pressing crouch slides, 2 = sliding */ slide: 0 as 0 | 1 | 2, weapon: '', mag: 0, reserve: 0, cap: 1, nades: 0, light: false, hasLight: false, reloading: 0, shells: false,
   phase: 'countdown' as Phase, left: 0, score: [0, 0] as [number, number], limit: 0, round: 0, attacking: false, bomb: 'none' as 'none' | 'carried' | 'dropped' | 'planted', carrying: false,
   use: 0, prompt: '', respawn: -1, scoped: false, ads: false, slot: 1,
   roster: [] as RosterRow[], feed: [] as FeedRow[], scores: false, mapOpen: false,

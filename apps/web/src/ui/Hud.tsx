@@ -66,8 +66,8 @@ const Score = () => {
 }
 const Feed = () => <div className="feed">{useHud((h) => h.feed).map((f) => <div key={f.id} className={f.mine ? 'mine' : ''}>{f.killer && <b className={`t${f.kteam}`}>{f.killer}</b>}<span>{f.weapon}{f.head ? ', head' : ''}</span><b className={`t${f.vteam}`}>{f.victim}</b></div>)}</div>
 const Vitals = () => {
-  const hp = useHud((h) => h.hp), st = useHud((h) => h.stamina), stance = useHud((h) => h.stance)
-  return <div className={`vitals${hp < 35 ? ' low' : ''}`}><b>{hp}</b><div><i className="hp" style={{ '--f': `${hp}%` } as React.CSSProperties} /><i className="st" style={{ '--f': `${st * 100}%`, opacity: st > 0.99 ? 0.25 : 1 } as React.CSSProperties} /><span>{['Standing', 'Crouched', 'Prone'][stance]}</span></div></div>
+  const hp = useHud((h) => h.hp), st = useHud((h) => h.stamina), stance = useHud((h) => h.stance), slide = useHud((h) => h.slide)
+  return <div className={`vitals${hp < 35 ? ' low' : ''}`}><b>{hp}</b><div><i className="hp" style={{ '--f': `${hp}%` } as React.CSSProperties} /><i className="st" style={{ '--f': `${st * 100}%`, opacity: st > 0.99 ? 0.25 : 1 } as React.CSSProperties} /><span>{slide === 2 ? 'Sliding' : ['Standing', 'Crouched', 'Prone'][stance]}</span></div></div>
 }
 const Ammo = () => {
   const w = useHud((h) => h.weapon), mag = useHud((h) => h.mag), res = useHud((h) => h.reserve), cap = useHud((h) => h.cap), re = useHud((h) => h.reloading), n = useHud((h) => h.nades), light = useHud((h) => h.light), carry = useHud((h) => h.carrying)

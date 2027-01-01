@@ -19,6 +19,8 @@ export interface PlayerState {
   yaw: number; pitch: number
   /** Current body height, smoothly following the stance. */
   h: number; stance: number; lean: number; grounded: boolean; airTime: number
+  /** Seconds left of a slide, and until the next one is possible. */
+  slide: number; slideCd: number
   stamina: number; sprint: number; ads: number; hp: number; alive: boolean
   cur: number; next: number; act: number; actT: number; actDur: number
   /** Magazine is currently out of the weapon. */
@@ -34,7 +36,7 @@ export const makeSlot = (id: WeaponId, attach: AttachId[]): WeaponSlot => {
 }
 export const makePlayerState = (primary: WeaponSlot, secondary: WeaponSlot): PlayerState => ({
   x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, h: STANCE_HEIGHT[0]!, stance: 0, lean: 0, grounded: true, airTime: 0,
-  stamina: 1, sprint: 0, ads: 0, hp: MAX_HP, alive: true, cur: 0, next: 0, act: Act.SWITCH, actT: 0.2, actDur: 0.5, magOut: false, empty: false,
+  slide: 0, slideCd: 0, stamina: 1, sprint: 0, ads: 0, hp: MAX_HP, alive: true, cur: 0, next: 0, act: Act.SWITCH, actT: 0.2, actDur: 0.5, magOut: false, empty: false,
   cd: 0, prev: 0, rp: 0, ry: 0, shotIdx: 0, sinceShot: 9, heat: 0, nades: GRENADE.count, light: false, t: 0, bob: 0, frozen: false, slots: [primary, secondary],
 })
 
@@ -48,6 +50,7 @@ export interface StepSink {
   cycle?(): void
   throw?(origin: Vec3, dir: Vec3): void
   jump?(): void
+  slide?(): void
   land?(speed: number): void
 }
 
@@ -74,6 +77,7 @@ export const currentSpread = (p: PlayerState, w = activeWeapon(p)) => {
   const speed = Math.hypot(p.vx, p.vz) / MOVE.run
   let s = lerp(w.hipSpread, w.adsSpread, p.ads) + w.moveSpread * Math.min(1.3, speed) * (1 - 0.75 * p.ads) + p.heat * lerp(1.6, 0.3, p.ads)
   if (!p.grounded) s += 4
+  if (p.slide > 0) return s + 0.8
   return s * (p.stance === Stance.CROUCH ? 0.8 : p.stance === Stance.PRONE ? 0.65 : 1)
 }
 
@@ -176,6 +180,9 @@ const stepWeapon = (p: PlayerState, c: Cmd, dt: number, sink: StepSink) => {
   if (w.bolt && slot.mag > 0) { startAct(p, Act.CYCLE, 60 / w.rpm - 0.12); sink.cycle?.() }
 }
 
+/** Whether pressing crouch now would start a slide. */
+export const canSlide = (p: PlayerState) => p.alive && p.sprint > 0.6 && p.slide <= 0 && p.slideCd <= 0 && p.grounded && !p.frozen && p.stamina > MOVE.staminaSlide && Math.hypot(p.vx, p.vz) > 4.4
+
 /** Advances one player by one command. Pure apart from `p`: client prediction and server must agree. */
 export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorld, sink: StepSink = {}) => {
   p.t += dt
@@ -185,9 +192,24 @@ export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorl
   const pressed = c.b & ~p.prev
   const w = activeWeapon(p)
 
+  // Sliding: crouch while sprinting
+  const jump = !!(pressed & Btn.JUMP)
+  p.slideCd = Math.max(0, p.slideCd - dt)
+  if (p.slide > 0) {
+    p.slide = c.b & Btn.PRONE || p.frozen || p.airTime > 0.15 || Math.hypot(p.vx, p.vz) < 2 ? 0 : Math.max(0, p.slide - dt)
+    if (!p.slide) p.slideCd = MOVE.slideCool
+  } else if (pressed & Btn.CROUCH && canSlide(p)) {
+    p.slide = MOVE.slideTime
+    p.stamina -= MOVE.staminaSlide
+    p.vx *= MOVE.slideBoost
+    p.vz *= MOVE.slideBoost
+    sink.slide?.()
+  }
+  const sliding = p.slide > 0
+
   // Stance
-  const wantStance = c.b & Btn.PRONE ? Stance.PRONE : c.b & Btn.CROUCH ? Stance.CROUCH : Stance.STAND
-  const targetH = STANCE_HEIGHT[wantStance]!
+  const wantStance = c.b & Btn.PRONE ? Stance.PRONE : sliding || c.b & Btn.CROUCH ? Stance.CROUCH : Stance.STAND
+  const targetH = sliding ? MOVE.slideHeight : STANCE_HEIGHT[wantStance]!
   if (Math.abs(targetH - p.h) > 1e-4) {
     const nh = approach(p.h, targetH, dt * (p.h < 1.15 ? 1.7 : 3.4))
     if (nh < p.h || phys.fits(p, nh)) p.h = nh
@@ -198,7 +220,7 @@ export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorl
   let mx = p.frozen ? 0 : clamp(c.mx, -1, 1), mz = p.frozen ? 0 : clamp(c.mz, -1, 1)
   const ml = Math.hypot(mx, mz)
   if (ml > 1) { mx /= ml; mz /= ml }
-  const canSprint = p.stance === Stance.STAND && mz > 0.5 && p.act !== Act.RELOAD && p.act !== Act.THROW && !(c.b & (Btn.FIRE | Btn.AIM)) && p.stamina > (p.sprint > 0.5 ? 0.01 : 0.18)
+  const canSprint = !sliding && p.stance === Stance.STAND && mz > 0.5 && p.act !== Act.RELOAD && p.act !== Act.THROW && !(c.b & (Btn.FIRE | Btn.AIM)) && p.stamina > (p.sprint > 0.5 ? 0.01 : 0.18)
   const sprinting = !!(c.b & Btn.SPRINT) && canSprint
   p.sprint = approach(p.sprint, sprinting ? 1 : 0, dt * 5)
   const aim = !!(c.b & Btn.AIM) && p.act !== Act.RELOAD && p.act !== Act.SWITCH && p.act !== Act.THROW && p.sprint < 0.4 && p.grounded
@@ -210,14 +232,22 @@ export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorl
   const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw)
   const wx = (mx * cos - mz * sin) * speed, wz = (-mx * sin - mz * cos) * speed
   const wish = Math.hypot(wx, wz)
-  const rate = (p.grounded ? (wish > 0.01 ? MOVE.accel : MOVE.decel) : MOVE.airAccel) * dt
+  if (sliding) {
+    // Momentum decides; the stick only bends the path. Friction grows towards the end.
+    const v = Math.hypot(p.vx, p.vz), nv = Math.max(0, v - (2.6 + 6.5 * (1 - p.slide / MOVE.slideTime)) * dt)
+    const sx = p.vx + (mx * cos - mz * sin) * 5 * dt, sz = p.vz + (-mx * sin - mz * cos) * 5 * dt, sl = Math.hypot(sx, sz) || 1
+    p.vx = (sx / sl) * nv
+    p.vz = (sz / sl) * nv
+  }
+  const rate = sliding ? 0 : (p.grounded ? (wish > 0.01 ? MOVE.accel : MOVE.decel) : MOVE.airAccel) * dt
   const ex = wx - p.vx, ez = wz - p.vz, el = Math.hypot(ex, ez)
   if (el <= rate) { p.vx = wx; p.vz = wz } else { p.vx += (ex / el) * rate; p.vz += (ez / el) * rate }
 
   p.stamina = clamp(p.stamina + dt * (sprinting && wish > 1 ? -MOVE.staminaDrain : p.grounded ? MOVE.staminaRegen * (wish > 0.1 ? 0.6 : 1) : 0), 0, 1)
   let snap = p.grounded
-  if (pressed & Btn.JUMP && p.grounded && p.stance === Stance.STAND && p.stamina > 0.1 && !p.frozen) {
+  if (jump && p.grounded && (p.stance === Stance.STAND || (sliding && phys.fits(p, STANCE_HEIGHT[0]!))) && p.stamina > 0.1 && !p.frozen) {
     p.vy = MOVE.jump
+    if (sliding) { p.slide = 0; p.slideCd = MOVE.slideCool }
     p.stamina = Math.max(0, p.stamina - MOVE.staminaJump)
     snap = false
     sink.jump?.()
@@ -234,7 +264,7 @@ export const stepPlayer = (p: PlayerState, c: Cmd, dt: number, phys: PhysicsWorl
   if (p.vy > 0 && p.y - oy < p.vy * dt * 0.2) p.vy = 0
   if (p.grounded && !was && p.airTime > 0.12) sink.land?.(-vy)
   if (p.grounded) { p.airTime = 0; if (p.vy < 0) p.vy = 0 } else p.airTime += dt
-  if (p.grounded) p.bob += Math.hypot(p.x - ox, p.z - oz)
+  if (p.grounded && !sliding) p.bob += Math.hypot(p.x - ox, p.z - oz)
 
   // Leaning, limited by walls beside the head
   let lean = p.stance === Stance.PRONE || p.sprint > 0.3 ? 0 : (c.b & Btn.LEAN_R ? 1 : 0) - (c.b & Btn.LEAN_L ? 1 : 0)
@@ -252,7 +282,7 @@ export const BODY_RADIUS = PLAYER_RADIUS
 
 // --- Wire format of the complete state, used for reconciliation -------------------------------
 const NUMS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'h', 'stance', 'lean', 'airTime', 'stamina', 'sprint', 'ads', 'hp', 'cur', 'next', 'act', 'actT', 'actDur',
-  'cd', 'prev', 'rp', 'ry', 'shotIdx', 'sinceShot', 'heat', 'nades', 't', 'bob'] as const satisfies (keyof PlayerState)[]
+  'cd', 'prev', 'rp', 'ry', 'shotIdx', 'sinceShot', 'heat', 'nades', 't', 'bob', 'slide', 'slideCd'] as const satisfies (keyof PlayerState)[]
 const BOOLS = ['grounded', 'alive', 'magOut', 'empty', 'light', 'frozen'] as const satisfies (keyof PlayerState)[]
 export type PackedPlayer = [nums: number[], bools: number, slots: [WeaponId, AttachId[], number, number][]]
 
