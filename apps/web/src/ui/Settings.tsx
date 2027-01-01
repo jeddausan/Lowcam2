@@ -55,6 +55,7 @@ export const SettingsPanel = ({ inGame }: { inGame?: boolean }) => {
       <div className="rows" role="tabpanel">
         {tab === 'Graphics' && <>
           <Choice label="Quality" hint={inGame ? 'Applies to the next match' : undefined} value={s.graphics.quality} options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={(v) => set((d) => { d.graphics.quality = v })} />
+          <Choice label="Picture" hint="Clear is sharp and colourful, Bodycam looks like a worn recorder" value={s.graphics.look} options={[['clear', 'Clear'], ['bodycam', 'Bodycam']]} onChange={(v) => set((d) => { d.graphics.look = v })} />
           <Slider label="Resolution" value={s.graphics.scale} min={0.5} max={1} onChange={(v) => set((d) => { d.graphics.scale = v })} />
           <Toggle label="Adapt resolution" hint="Lowers it when the game runs slowly" value={s.graphics.adaptive} onChange={(v) => set((d) => { d.graphics.adaptive = v })} />
           <Slider label="Field of view" value={s.graphics.fov} min={60} max={100} step={1} format={(v) => `${v}°`} onChange={(v) => set((d) => { d.graphics.fov = v })} />

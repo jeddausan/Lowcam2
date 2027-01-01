@@ -1,5 +1,5 @@
 import {
-  Color, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, type Material, type Mesh, type Object3D, type Texture, type WebGLProgramParametersWithUniforms,
+  Color, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Material, type Mesh, type Object3D, type Texture, type WebGLProgramParametersWithUniforms,
 } from 'three'
 import type { MatId } from '@lowcam/shared'
 import { assetUrl } from '../core/assets'
@@ -14,30 +14,48 @@ const TEX: Record<MatId, [size: number, normal: number, metal: number]> = {
 export type LightSource = 'vertex' | 'instance' | 'probe'
 export interface Probe { value: Color }
 
+/** Light from behind traces the outline of people and weapons, so that they stand out from the background. */
+const RIM = `\n float rim = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+ reflectedLight.indirectDiffuse += vBake * (0.25 + 0.75 * saturate(normal.y + 0.35)) * rim * rim * rim * 0.34;`
+
 /** Shared by every material: lights that hang on a wall switch. */
 export const switchedLights = { value: 1 }
 
+/** Haze glows where one looks towards the sun. `dir` is in view space and set every frame. */
+export const sunHaze = { dir: { value: new Vector3(0, 1, 0) }, color: { value: new Color(0, 0, 0) } }
+const HAZE = `#ifdef USE_FOG
+  float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  float toSun = max(dot(-normalize(vViewPosition), uSunV), 0.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + uSunC * (toSun * toSun * 0.35 + pow(toSun, 9.0) * 0.65), fogFactor);
+#endif`
+
 /** Large-scale stains in world space, so that repeated textures do not look repeated. */
-const STAINS = `varying vec3 vW;
+const NOISE = `
   float hW(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
   float nW(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(hW(i), hW(i + vec3(1, 0, 0)), f.x), mix(hW(i + vec3(0, 1, 0)), hW(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(hW(i + vec3(0, 0, 1)), hW(i + vec3(1, 0, 1)), f.x), mix(hW(i + vec3(0, 1, 1)), hW(i + 1.0), f.x), f.y), f.z); }`
-const patch = (m: MeshStandardMaterial, src: LightSource, probe?: Probe, splat?: Texture, stain: 'none' | 'dirt' | 'rust' = 'none') => {
+const STAINS = 'varying vec3 vW;' + NOISE
+const patch = (m: MeshStandardMaterial, src: LightSource, probe?: Probe, splat?: Texture, stain: 'none' | 'cheap' | 'dirt' | 'rust' = 'none') => {
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     s.uniforms.uSwitched = switchedLights
+    s.uniforms.uSunV = sunHaze.dir
+    s.uniforms.uSunC = sunHaze.color
+    const fine = stain === 'dirt' || stain === 'rust'
     if (probe) s.uniforms.uProbe = probe
     if (splat) s.uniforms.uSplat = { value: splat }
     const attr = src === 'probe' ? 'uniform vec3 uProbe;' : 'attribute vec3 aBake; attribute vec3 aLamp;'
-    s.vertexShader = `uniform float uSwitched; ${stain === 'none' ? '' : 'varying vec3 vW;'} ${attr} varying vec3 vBake; ${splat ? 'attribute float aSplat; varying float vSplat;' : ''}\n` + s.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
+    s.vertexShader = `uniform float uSwitched; ${fine ? 'varying vec3 vW;' : ''} ${stain === 'cheap' ? 'varying float vStain;' + NOISE : ''} ${attr} varying vec3 vBake; ${splat ? 'attribute float aSplat; varying float vSplat;' : ''}\n` + s.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${src === 'probe' ? 'vBake = uProbe;' : 'vBake = aBake + aLamp * uSwitched;'}
       ${src === 'vertex' ? '' : 'vBake *= 0.78 + 0.22 * (transformedNormal * mat3(viewMatrix)).y;'}
-      ${stain === 'none' ? '' : 'vW = position;'} ${splat ? 'vSplat = aSplat;' : ''}`)
-    s.fragmentShader = `${stain === 'none' ? '' : STAINS} varying vec3 vBake; ${splat ? 'varying float vSplat; uniform sampler2D uSplat;' : ''}\n` + s.fragmentShader
+      ${fine ? 'vW = position;' : ''} ${stain === 'cheap' ? 'vStain = 0.8 + 0.38 * (nW(position * vec3(0.45, 0.8, 0.45)) * 0.6 + nW(position * vec3(1.1, 0.9, 1.1) + 9.0) * 0.4);' : ''} ${splat ? 'vSplat = aSplat;' : ''}`)
+    s.fragmentShader = `uniform vec3 uSunV, uSunC; ${fine ? STAINS : ''} ${stain === 'cheap' ? 'varying float vStain;' : ''} varying vec3 vBake; ${splat ? 'varying float vSplat; uniform sampler2D uSplat;' : ''}\n` + s.fragmentShader
       .replace('#include <map_fragment>', splat ? `vec4 tA = texture2D(map, vMapUv); vec4 tB = texture2D(uSplat, vMapUv);
         float k = clamp((vSplat - 0.5) * 2.4 + 0.5 + (tB.g - tA.g) * 1.6, 0.0, 1.0); diffuseColor *= mix(tA, tB, k);` : `#include <map_fragment>
-        ${stain === 'none' ? '' : `float st = nW(vW * vec3(0.45, 0.8, 0.45)) * 0.6 + nW(vW * vec3(1.7, 1.1, 1.7) + 9.0) * 0.4; diffuseColor.rgb *= 0.78 + 0.42 * st;`}
+        ${stain === 'cheap' ? 'diffuseColor.rgb *= vStain;' : ''}
+        ${!fine ? '' : `float st = nW(vW * vec3(0.45, 0.8, 0.45)) * 0.6 + nW(vW * vec3(1.7, 1.1, 1.7) + 9.0) * 0.4; diffuseColor.rgb *= 0.78 + 0.42 * st;`}
         ${stain === 'rust' ? 'float ru = smoothstep(0.6, 0.76, nW(vW * vec3(1.9, 0.5, 1.9) + 31.0) * 0.55 + nW(vW * vec3(9.0, 1.6, 9.0)) * 0.27 + st * 0.22); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 0.5, 0.27), ru * 0.85);' : ''}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse += vBake * BRDF_Lambert(material.diffuseColor);\n reflectedLight.indirectSpecular *= clamp(dot(vBake, vec3(0.6)), 0.05, 1.0);')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse += vBake * BRDF_Lambert(material.diffuseColor);\n reflectedLight.indirectSpecular *= clamp(dot(vBake, vec3(0.6)), 0.05, 1.0);' + (src === 'probe' ? RIM : ''))
+      .replace('#include <fog_fragment>', HAZE)
   }
   m.customProgramCacheKey = () => src + (splat ? 's' : '') + stain
 }
@@ -106,7 +124,7 @@ export class MaterialLib {
         if (hex !== 'ffffff') std.color.multiplyScalar(id === 'metal' || id === 'cloth' ? 1.7 : id === 'rubber' ? 3.4 : 1.15)
       }
       if (flag === 'mesh') { std.transparent = true; std.opacity = 0.42; std.depthWrite = false }
-      patch(std, src, probe, undefined, src !== 'vertex' || !this.detailed ? 'none' : id === 'corrugated' ? 'rust' : 'dirt')
+      patch(std, src, probe, undefined, src !== 'vertex' ? 'none' : !this.detailed ? 'cheap' : id === 'corrugated' ? 'rust' : 'dirt')
       m = std
     }
     m.name = spec

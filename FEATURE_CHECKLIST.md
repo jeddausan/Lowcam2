@@ -41,7 +41,8 @@
 
 ## World
 - [x] Five combat maps and the range; doors, breaking glass, light switches, pick-ups
-- [x] Baked light, sun shadows, fog, rain
+- [x] Baked light with bounced sunlight, sun shadows, fog that glows towards the sun, lamp halos and cones, rain
+- [x] Two picture styles: Clear (sharp, graded, default) and Bodycam (worn recorder), in Settings, Graphics
 - [~] Death is an animation, not a ragdoll
 - [ ] Elevators
 

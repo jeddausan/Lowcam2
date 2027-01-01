@@ -5,8 +5,8 @@ const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math
 
 export const forest = () => {
   const b = new MapBuilder('forest', 'Forest Outpost', 'A radio outpost in a misty pine forest', [-44, -40, 44, 40], {
-    skyTop: 0x8fa2ab, skyHorizon: 0xd2d6cf, sun: 0xffe7c0, sunPower: 2.7, sunDir: [0.62, 0.46, 0.3], ambient: 0xb4c4c4, ambientPower: 1,
-    fog: 0xb3bcb5, fogDensity: 0.021, rain: false, wind: 0.8, ambience: 'forest',
+    skyTop: 0x5b91bd, skyHorizon: 0xe0dfca, sun: 0xffd99a, sunPower: 4.8, sunDir: [0.62, 0.46, 0.3], ambient: 0xa9c6d6, ambientPower: 1.1,
+    fog: 0xb2c4c4, fogDensity: 0.0125, rain: false, wind: 0.8, ambience: 'forest',
   })
   const pads: [number, number, number][] = [[0, 0, 17], [-31, -27, 6], [31, 27, 6], [-26, 20, 6], [26, -20, 6]]
   const road = (x: number) => Math.sin(x * 0.07) * 5

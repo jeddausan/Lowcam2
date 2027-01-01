@@ -13,6 +13,7 @@ import { aimedAt, AimAssist, type Aimed, type AssistTarget } from '../input/assi
 import type { Input } from '../input/Input'
 import { NetRoom, type Session } from '../networking/session'
 import { MaterialLib, switchedLights, type Probe } from '../rendering/materials'
+import { lensOf } from '../rendering/BodycamPass'
 import { Renderer } from '../rendering/Renderer'
 import { profile, settings, UNIFORMS } from '../settings/settings'
 import { ViewModel } from '../weapons/ViewModel'
@@ -522,7 +523,7 @@ export class Game {
     this.sunlit += (this.sunTarget - this.sunlit) * k
     // The recorder's automatic exposure: quick to darken, slow to open up
     const lum = this.lum(this.viewProbe.value) + this.sunlit * this.r.sun.intensity * 0.22
-    const want = lerp(1.1, clamp(1.75 / Math.pow(lum + 0.1, 0.7), 0.7, 3.4), settings.value.bodycam.exposure)
+    const want = lerp(1.1, clamp(1.75 / Math.pow(lum + 0.1, 0.7), 0.7, 3.4), settings.value.bodycam.exposure) * (settings.value.graphics.look === 'clear' ? 1.12 : 1)
     if (!this.exposure) { this.exposure = want; this.viewProbe.value.copy(this.probeTarget); this.sunlit = this.sunTarget }
     this.exposure += (want - this.exposure) * Math.min(1, dt * (want < this.exposure ? 3.2 : 1.4))
     this.r.pass.exposure = this.exposure
@@ -723,7 +724,7 @@ export class Game {
   private placeMarkers(eye: Vec3, dir: Vec3) {
     const cam = this.r.camera
     _m.multiplyMatrices(cam.projectionMatrix, _m2.copy(cam.matrixWorld).invert())
-    const k = settings.value.graphics.post ? settings.value.bodycam.distortion * 0.42 : 0, asp = cam.aspect, nn = asp * asp + 1
+    const k = lensOf(settings.value) * 0.42, asp = cam.aspect, nn = asp * asp + 1
     let n = 0
     const put = (id: string, text: string, kind: Marker['kind'], x: number, y: number, z: number, show: boolean) => {
       const m = (markers[n] ??= { id, text, kind, x: 0, y: 0, dist: 0, show })

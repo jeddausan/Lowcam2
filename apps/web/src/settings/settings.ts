@@ -30,7 +30,7 @@ export const TOUCH_PRESETS: Record<'default' | 'four' | 'compact', Record<TouchB
 
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 export const defaults = () => ({
-  graphics: { quality: (touch ? 'low' : 'medium') as Quality, scale: 1, adaptive: true, shadows: true, antialias: true, post: true, fov: 78, fps: false },
+  graphics: { look: 'clear' as 'clear' | 'bodycam', quality: (touch ? 'low' : 'medium') as Quality, scale: 1, adaptive: true, shadows: true, antialias: true, post: true, fov: 78, fps: false },
   /** Strength 0-1 of every part of the bodycam look. */
   bodycam: { distortion: 0.55, chroma: 0.4, grain: 0.45, vignette: 0.55, compression: 0.35, blur: 0.4, exposure: 1, sway: 0.7, roll: 0.6, shake: 0.7, inertia: 0.7, overlay: 1 },
   controls: { sens: 1, aimSens: 0.75, padSens: 1, touchSens: 1, invertY: false, toggleAim: false, toggleCrouch: true, keys: { ...DEFAULT_KEYS } },

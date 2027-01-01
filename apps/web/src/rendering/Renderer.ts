@@ -4,6 +4,7 @@ import {
 import type { Atmosphere } from '@lowcam/shared'
 import type { Settings } from '../settings/settings'
 import { BodycamPass } from './BodycamPass'
+import { sunHaze } from './materials'
 
 const sky = (a: Atmosphere) => new ShaderMaterial({
   side: BackSide, depthWrite: false, fog: false,
@@ -15,8 +16,10 @@ const sky = (a: Atmosphere) => new ShaderMaterial({
     void main() { vec3 v = normalize(d); float y = max(v.y, 0.0);
       vec3 c = mix(hor, top, pow(y, 0.55));
       vec2 q = v.xz / (y + 0.18) * 1.3; float f = n(q) * 0.5 + n(q * 2.1) * 0.27 + n(q * 4.3) * 0.15 + n(q * 9.0) * 0.08;
-      c = mix(c, mix(hor * 1.12, top * 0.85, f), smoothstep(1.0 - cover, 1.25 - cover * 0.6, f) * smoothstep(0.0, 0.25, y) * 0.8);
-      float s = max(dot(v, dir), 0.0); c += sun * (pow(s, 350.0) * 1.4 + pow(s, 12.0) * 0.05) * (1.0 - cover * 0.7);
+      float s = max(dot(v, dir), 0.0), m = smoothstep(0.92 - cover, 1.2 - cover * 0.6, f) * smoothstep(0.0, 0.22, y);
+      // Clouds: bright where thin and near the sun, darker in the middle
+      vec3 lit = hor * 1.15 + sun * (0.035 + 0.1 * pow(s, 5.0)), body = mix(top, hor, 0.45) * 0.9;
+      c = mix(c, mix(lit, body, smoothstep(0.45, 0.95, f)), m * 0.9); c += sun * (pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.12 + pow(s, 8.0) * 0.06) * (1.0 - cover * 0.7);
       gl_FragColor = vec4(c, 1.0); }`,
 })
 
@@ -34,6 +37,8 @@ export class Renderer {
   readonly viewFlash = new PointLight(0xffb066, 0, 3, 1.5)
   /** Resolution factor chosen by the adaptive governor. */
   dynamic = 1
+  /** Highest factor that has not proved too slow on this device. */
+  private ceiling = 1
   private env: Texture | null = null
   private readonly skyMesh: Mesh
   private slow = 0
@@ -48,26 +53,27 @@ export class Renderer {
     this.gl.shadowMap.enabled = s.graphics.shadows && atm.sunPower > 0
     this.gl.shadowMap.type = PCFShadowMap
     this.gl.shadowMap.autoUpdate = false
-    this.pass = new BodycamPass(s.graphics.antialias ? (q === 'high' ? 4 : q === 'medium' ? 2 : 0) : 0, q)
+    this.pass = new BodycamPass(s.graphics.antialias ? (q === 'high' ? 4 : q === 'medium' ? 4 : 2) : 0, q)
 
     this.skyMesh = new Mesh(new SphereGeometry(1, 24, 12), sky(atm))
     this.skyMesh.frustumCulled = false
     this.skyMesh.renderOrder = 10
     this.scene.add(this.skyMesh)
+    sunHaze.color.value.set(atm.sun).multiplyScalar(atm.rain ? 0 : atm.sunPower * 0.13)
     this.scene.fog = new FogExp2(atm.fog, atm.fogDensity)
 
     this.sun = new DirectionalLight(atm.sun, atm.sunPower)
     const size = q === 'high' ? 34 : q === 'medium' ? 28 : 20
     const c = this.sun.shadow.camera
     c.left = c.bottom = -size; c.right = c.top = size; c.near = 1; c.far = 120
-    this.sun.shadow.mapSize.setScalar(q === 'high' ? 2048 : q === 'medium' ? 1536 : 768)
+    this.sun.shadow.mapSize.setScalar(q === 'high' ? 2048 : q === 'medium' ? 1536 : 1024)
     this.sun.shadow.bias = -0.0006
     this.sun.shadow.normalBias = 0.035
     this.sun.castShadow = this.gl.shadowMap.enabled
     this.sunDir.set(...atm.sunDir).normalize()
     this.scene.add(this.sun, this.sun.target)
     this.viewSun = new DirectionalLight(atm.sun, atm.sunPower)
-    this.view.add(this.viewSun, this.viewSun.target, new AmbientLight(0xffffff, 0.06), this.viewFlash)
+    this.view.add(this.viewSun, this.viewSun.target, new AmbientLight(0xffffff, 0.1), this.viewFlash)
 
     // A fixed set of lights: changing the number would force shader rebuilds in the middle of a fight.
     for (let i = 0; i < (q === 'low' ? 1 : 3); i++) {
@@ -81,9 +87,11 @@ export class Renderer {
     es.add(m)
     this.env = pm.fromScene(es, 0.02, 0.1, 50).texture
     this.scene.environment = this.view.environment = this.env
-    this.scene.environmentIntensity = this.view.environmentIntensity = 0.32
+    this.scene.environmentIntensity = this.view.environmentIntensity = 0.5
     m.geometry.dispose(); m.material.dispose(); pm.dispose()
 
+    // Phones start in the middle and rise within seconds if they keep up
+    if (q === 'low' && s.graphics.adaptive) this.dynamic = 0.8
     window.addEventListener('resize', this.onResize)
     window.visualViewport?.addEventListener('resize', this.onResize)
     this.resize()
@@ -91,8 +99,8 @@ export class Renderer {
   private readonly sunDir = new Vector3()
 
   get pixelRatio() {
-    const q = this.s.graphics.quality, cap = q === 'high' ? 2 : q === 'medium' ? 1.5 : 1
-    return Math.min(window.devicePixelRatio || 1, cap) * this.s.graphics.scale * (q === 'low' ? 0.85 : 1) * this.dynamic
+    const q = this.s.graphics.quality, cap = q === 'high' ? 2 : q === 'medium' ? 1.75 : 1.5
+    return Math.min(window.devicePixelRatio || 1, cap) * this.s.graphics.scale * (q === 'low' ? 0.9 : 1) * this.dynamic
   }
   applySettings(s: Settings) { this.s = s; this.resize() }
   resize() {
@@ -108,8 +116,11 @@ export class Renderer {
     if (!this.s.graphics.adaptive) { if (this.dynamic !== 1) { this.dynamic = 1; this.resize() } return }
     const target = this.s.graphics.quality === 'low' ? 1 / 42 : 1 / 52
     if (dt > target) { this.slow += dt; this.fast = 0 } else { this.fast += dt; this.slow = Math.max(0, this.slow - dt * 2) }
-    if (this.slow > 1 && this.dynamic > 0.5) { this.dynamic = Math.max(0.5, this.dynamic - (dt > target * 1.6 ? 0.2 : 0.1)); this.slow = 0; this.resize() }
-    if (this.fast > 8 && this.dynamic < 1) { this.dynamic = Math.min(1, this.dynamic + 0.1); this.fast = 0; this.resize() }
+    // Slow phones may go as low as they did before the base resolution was raised
+    const floor = this.s.graphics.quality === 'low' ? 0.3 : 0.45
+    if (this.slow > 1 && this.dynamic > floor) { this.dynamic = Math.max(floor, this.dynamic - (dt > target * 1.6 ? 0.2 : 0.1)); this.slow = 0; this.ceiling = this.dynamic + 0.05; this.resize() }
+    if (this.fast > 30) this.ceiling = 1
+    if (this.fast > 3 && this.dynamic < this.ceiling) { this.dynamic = Math.min(this.ceiling, this.dynamic + 0.1); this.fast = 0; this.resize() }
   }
   render(time: number, viewVisible: boolean, sunlit: number) {
     const cam = this.camera, gl = this.gl
@@ -121,6 +132,8 @@ export class Renderer {
     this.viewSun.position.copy(this.sunDir).multiplyScalar(5).add(cam.position)
     this.viewSun.target.position.copy(cam.position)
     this.viewSun.intensity = this.sun.intensity * sunlit
+    cam.updateMatrixWorld()
+    sunHaze.dir.value.copy(this.sunDir).transformDirection(cam.matrixWorldInverse)
     this.skyMesh.position.copy(cam.position)
     // Drawing every shadow caster again is expensive, and nobody sees that shadows move a little less often
     const every = { low: 3, medium: 2, high: 1 }[this.s.graphics.quality]

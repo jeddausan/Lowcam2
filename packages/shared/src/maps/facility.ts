@@ -2,8 +2,8 @@ import { MapBuilder, door, gap, hole, win } from './builder'
 
 export const facility = () => {
   const b = new MapBuilder('facility', 'Military Facility', 'Command centre, barracks and a plywood kill house', [-38, -28, 38, 28], {
-    skyTop: 0x6d92b8, skyHorizon: 0xd9d2bd, sun: 0xffe9c4, sunPower: 3.8, sunDir: [-0.35, 0.8, -0.45], ambient: 0xc7cbd0, ambientPower: 1.05,
-    fog: 0xcabfa6, fogDensity: 0.007, rain: false, wind: 0.6, ambience: 'base',
+    skyTop: 0x3a78bd, skyHorizon: 0xe2d6b8, sun: 0xffdca4, sunPower: 5.2, sunDir: [-0.35, 0.8, -0.45], ambient: 0xadc4e0, ambientPower: 1.1,
+    fog: 0xcabfa6, fogDensity: 0.005, rain: false, wind: 0.6, ambience: 'base',
   })
   b.slab(-40, -30, 40, 30, 0, 'gravel', 1).perimeter(4, 'concrete')
   // Command centre: ring of rooms around the operations room

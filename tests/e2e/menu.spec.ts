@@ -1,4 +1,4 @@
-import { expect, open, test } from './kit'
+import { expect, open, playing, test } from './kit'
 
 test('every menu entry leads somewhere and back', async ({ page }) => {
   await open(page)
@@ -33,4 +33,18 @@ test('settings, key bindings and loadout survive a reload', async ({ page }) => 
   await page.getByRole('button', { name: 'Back' }).click()
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByRole('slider', { name: 'Field of view' })).toHaveValue('91')
+})
+
+test('the picture style is clear by default and can be switched during a match', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('slider', { name: 'Resolution' }).fill('0.5')
+  await expect(page.getByRole('radio', { name: 'Clear', exact: true })).toBeChecked()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Training' }).click()
+  await playing(page)
+  const clear = () => page.evaluate(() => (window.lowcam.game.r.pass as unknown as { mat: { uniforms: { uClear: { value: number } } } }).mat.uniforms.uClear.value)
+  await expect.poll(clear).toBe(1)
+  await page.evaluate(() => window.lowcam.settings.update((s) => { s.graphics.look = 'bodycam' }))
+  await expect.poll(clear).toBe(0)
 })

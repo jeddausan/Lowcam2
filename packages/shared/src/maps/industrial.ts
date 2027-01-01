@@ -2,8 +2,8 @@ import { MapBuilder, door, gap, hole, win } from './builder'
 
 export const industrial = () => {
   const b = new MapBuilder('industrial', 'Industrial Complex', 'Freight warehouse, two-storey office and a container yard', [-40, -30, 40, 30], {
-    skyTop: 0x7f93a6, skyHorizon: 0xc6cbca, sun: 0xfff0d8, sunPower: 3.1, sunDir: [-0.55, 0.62, 0.42], ambient: 0xb9c6d2, ambientPower: 1.05,
-    fog: 0xb4bcbf, fogDensity: 0.009, rain: false, wind: 0.5, ambience: 'yard',
+    skyTop: 0x3f78b4, skyHorizon: 0xc9dae2, sun: 0xffe2b4, sunPower: 4.8, sunDir: [-0.55, 0.62, 0.42], ambient: 0xb0c6de, ambientPower: 1.35,
+    fog: 0xaec2d0, fogDensity: 0.0055, rain: false, wind: 0.5, ambience: 'yard',
   })
   b.slab(-42, -32, 42, 32, 0, 'asphalt', 1).perimeter(4.6, 'corrugated')
 

@@ -1,10 +1,10 @@
 import {
-  BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Quaternion, Vector3, type Material,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Points, Quaternion, ShaderMaterial, Vector3, type Material,
 } from 'three'
 import { quatYX, terrainMesh, type MapDef, type PhysicsWorld, type PropType, type Solid } from '@lowcam/shared'
 import { get, set } from 'idb-keyval'
 import { nodeOf } from '../core/assets'
-import type { MaterialLib, Probe } from '../rendering/materials'
+import { switchedLights, type MaterialLib, type Probe } from '../rendering/materials'
 import { BAKE_VERSION, LightBaker } from './LightBaker'
 
 const CELL = 26, PROP_CELL = 40
@@ -34,6 +34,7 @@ export class MapView {
     await this.bake(buckets, progress)
     this.instances()
     this.movables()
+    this.glow()
   }
 
   // ---- Static geometry --------------------------------------------------------------------------
@@ -247,6 +248,40 @@ export class MapView {
       this.geos.push(g)
       this.group.add(m)
     }
+  }
+
+  /** Light that hangs in the air: a halo around every lamp and a faint cone below it. Two draw calls for the whole map. */
+  private glow() {
+    const lamps = this.map.lights
+    if (!lamps.length) return
+    const pos: number[] = [], col: number[] = [], at: number[] = [], on: number[] = [], idx: number[] = [], c = new Color(), SIDES = 12
+    const add = (l: (typeof lamps)[number], x: number, y: number, z: number, side: number, along: number, k: number) => { pos.push(x, y, z); col.push(c.r * k, c.g * k, c.b * k); at.push(side, along); on.push(l.group ? 1 : 0) }
+    for (const l of lamps) {
+      c.set(l.color)
+      const under = this.phys.ray({ x: l.x, y: l.y - 0.2, z: l.z }, { x: 0, y: -1, z: 0 }, 8), h = Math.min(3.4, (under?.t ?? 3) * 0.92), r = h * 0.55, k = Math.min(1, l.power / 3)
+      // Cone: fades downwards and towards its edge
+      const base = pos.length / 3
+      for (let i = 0; i <= SIDES; i++) { const a = (i / SIDES) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a); add(l, l.x + x * 0.14, l.y - 0.1, l.z + z * 0.14, 1, 0, k); add(l, l.x + x * r, l.y - 0.1 - h, l.z + z * r, 1, 1, k) }
+      for (let i = 0; i < SIDES; i++) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3) }
+    }
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3)); g.setAttribute('at', new BufferAttribute(new Float32Array(at), 2)); g.setAttribute('aOn', new BufferAttribute(new Float32Array(on), 1))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    const cone = new ShaderMaterial({ transparent: true, depthWrite: false, side: 2, blending: AdditiveBlending, uniforms: { uSwitched: switchedLights },
+      vertexShader: 'attribute vec2 at; attribute float aOn; attribute vec3 color; uniform float uSwitched; varying vec3 c; varying float al; varying vec3 n, v; void main() { c = color * mix(1.0, uSwitched, aOn); al = at.y; n = normalMatrix * normal; vec4 p = modelViewMatrix * vec4(position, 1.0); v = -p.xyz; gl_Position = projectionMatrix * p; }',
+      fragmentShader: 'varying vec3 c; varying float al; varying vec3 n, v; void main() { float f = abs(dot(normalize(n), normalize(v))); gl_FragColor = vec4(c * f * f * (1.0 - al) * (1.0 - al) * 0.075 * smoothstep(0.3, 1.5, length(v)), 1.0); }' })
+    const p = new BufferGeometry()
+    p.setAttribute('position', new BufferAttribute(new Float32Array(lamps.flatMap((l) => [l.x, l.y - 0.14, l.z])), 3))
+    p.setAttribute('color', new BufferAttribute(new Float32Array(lamps.flatMap((l) => { c.set(l.color); const k = Math.min(1, l.power / 3); return [c.r * k, c.g * k, c.b * k] })), 3))
+    p.setAttribute('aOn', new BufferAttribute(new Float32Array(lamps.map((l) => (l.group ? 1 : 0))), 1))
+    const halo = new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { uSwitched: switchedLights },
+      vertexShader: 'attribute float aOn; attribute vec3 color; uniform float uSwitched; varying vec3 c; void main() { c = color * mix(1.0, uSwitched, aOn); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = clamp(520.0 / max(0.6, -p.z), 4.0, 220.0); }',
+      fragmentShader: 'varying vec3 c; void main() { float d = length(gl_PointCoord - 0.5) * 2.0, f = max(0.0, 1.0 - d); gl_FragColor = vec4(c * f * f * f * 0.55, 1.0); }' })
+    this.own.push(cone, halo)
+    this.geos.push(g, p)
+    const a = new Mesh(g, cone), b = new Points(p, halo)
+    for (const o of [a, b]) { o.frustumCulled = false; o.renderOrder = 20; o.matrixAutoUpdate = false; this.group.add(o) }
   }
 
   // ---- Doors, glass, pickups, switches ------------------------------------------------------------
