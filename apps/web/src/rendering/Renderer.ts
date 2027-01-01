@@ -37,6 +37,7 @@ export class Renderer {
   private env: Texture | null = null
   private readonly skyMesh: Mesh
   private slow = 0
+  private frameNo = 0
   private fast = 0
   private readonly onResize = () => this.resize()
 
@@ -46,6 +47,7 @@ export class Renderer {
     this.gl.info.autoReset = false
     this.gl.shadowMap.enabled = s.graphics.shadows && atm.sunPower > 0
     this.gl.shadowMap.type = PCFShadowMap
+    this.gl.shadowMap.autoUpdate = false
     this.pass = new BodycamPass(s.graphics.antialias ? (q === 'high' ? 4 : q === 'medium' ? 2 : 0) : 0, q)
 
     this.skyMesh = new Mesh(new SphereGeometry(1, 24, 12), sky(atm))
@@ -106,7 +108,7 @@ export class Renderer {
     if (!this.s.graphics.adaptive) { if (this.dynamic !== 1) { this.dynamic = 1; this.resize() } return }
     const target = this.s.graphics.quality === 'low' ? 1 / 42 : 1 / 52
     if (dt > target) { this.slow += dt; this.fast = 0 } else { this.fast += dt; this.slow = Math.max(0, this.slow - dt * 2) }
-    if (this.slow > 1 && this.dynamic > 0.5) { this.dynamic = Math.max(0.5, this.dynamic - 0.1); this.slow = 0; this.resize() }
+    if (this.slow > 1 && this.dynamic > 0.5) { this.dynamic = Math.max(0.5, this.dynamic - (dt > target * 1.6 ? 0.2 : 0.1)); this.slow = 0; this.resize() }
     if (this.fast > 8 && this.dynamic < 1) { this.dynamic = Math.min(1, this.dynamic + 0.1); this.fast = 0; this.resize() }
   }
   render(time: number, viewVisible: boolean, sunlit: number) {
@@ -120,6 +122,9 @@ export class Renderer {
     this.viewSun.target.position.copy(cam.position)
     this.viewSun.intensity = this.sun.intensity * sunlit
     this.skyMesh.position.copy(cam.position)
+    // Drawing every shadow caster again is expensive, and nobody sees that shadows move a little less often
+    const every = { low: 3, medium: 2, high: 1 }[this.s.graphics.quality]
+    if (this.frameNo++ % every === 0) gl.shadowMap.needsUpdate = true
     gl.info.reset()
     gl.setRenderTarget(this.pass.target)
     gl.autoClear = true
@@ -127,14 +132,12 @@ export class Renderer {
     if (viewVisible) {
       gl.autoClear = false
       gl.clearDepth()
-      gl.shadowMap.autoUpdate = false
       const near = cam.near
       cam.near = 0.01
       cam.updateProjectionMatrix()
       gl.render(this.view, cam)
       cam.near = near
       cam.updateProjectionMatrix()
-      gl.shadowMap.autoUpdate = true
       gl.autoClear = true
     }
     this.pass.render(gl, time, this.s)

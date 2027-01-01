@@ -20,6 +20,10 @@
 - [x] Touch buttons can be moved and resized during a match, over the running game (*Menu → Edit controls*)
 - [x] Touch presets for 2 thumbs, 4 fingers and small hands; all fingers work at once; tapping the score opens the table
 - [x] Joining from any network with a six-character match code, link or QR code
+- [x] Automatic rejoin after a dropped connection, and after closing the page, with the same seat and score (match code only, two minutes)
+- [ ] Another player takes over when the host leaves
+- [x] Presses shorter than one drawn frame still count
+- [x] Touch aim help (adjustable) and tilt aiming
 - [ ] Relay (TURN) for networks that block direct connections
 - [x] Phones only: one phone hosts up to 8, joining by scanning two codes; works offline after the first visit
 - [ ] Rejoining a phone-hosted match without scanning again; handing the match to another phone

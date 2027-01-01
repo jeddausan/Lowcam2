@@ -15,7 +15,7 @@ export abstract class BaseLink implements Link {
   onState: ((s: LinkState, why?: string) => void) | null = null
   private readonly handlers = new Map<string, (d: unknown) => void>()
   private waiting: [string, unknown][] = []
-  constructor(readonly id: string) {}
+  constructor(public id: string) {}
   abstract send(type: string, data: unknown): void
   abstract close(): void
   on(type: string, fn: (d: unknown) => void) {

@@ -38,7 +38,7 @@ export const GameView = () => {
       const g = await Game.create(canvas.current!, session, inp, models, { result: onResult, fatal: crash }, (f, what) => { if (!dead) setLoad({ f, what }) })
       if (dead) { g.dispose(); return }
       game.current = g
-      if (import.meta.env.DEV || location.hash.includes('debug')) Object.assign(window, { lowcam: { game: g, input: inp, session, hud } })
+      if (import.meta.env.DEV || location.hash.includes('debug')) Object.assign(window, { lowcam: { game: g, input: inp, session, hud, settings } })
       g.start()
       setInput(inp)
       setLoad(null)

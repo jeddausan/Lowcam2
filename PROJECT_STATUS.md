@@ -12,7 +12,10 @@
 
 - Joining with a match code: automated against a stand-in service, and by hand through the real one with 90-130 ms added delay each way
 
+- Rendering: static props and walls share one mesh per texture and area, shadows refresh every 2nd or 3rd frame below High. Draw calls in the same view: 434 to 140 (Industrial) and 453 to 167 (Abandoned), same picture
+
 ## Not checked yet
+- **Tilt aiming on a real phone**: only the maths is tested
 - **Two really different networks** (Wi-Fi to mobile data): the test machine has no such second network
 - **Phone hosting on real phones**: camera scanning, Wi-Fi behaviour, and whether a phone is fast enough to host
 - **Real devices.** Everything ran in Chromium on a machine without a graphics card. Frame rate, heat and feel on

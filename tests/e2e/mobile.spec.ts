@@ -1,4 +1,4 @@
-import { expect, hud, open, playing, test } from './kit'
+import { expect, hud, lowQuality, open, playing, test } from './kit'
 
 test('touch: stick, look, fire and layout editor', async ({ page }) => {
   await open(page)
@@ -137,4 +137,53 @@ test('portrait asks to turn the phone', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 839 })
   await open(page)
   await expect(page.getByText('Turn your phone sideways')).toBeVisible()
+})
+
+test('the view slows down across a target, and not when the help is off', async ({ page }) => {
+  await open(page)
+  await lowQuality(page)
+  await page.getByRole('button', { name: 'Training' }).click()
+  await playing(page)
+  // Look at a target, then drag the same distance with and without the help
+  const swipe = async (assist: number) => {
+    await page.evaluate((k) => {
+      const { game: G, input, settings } = window.lowcam, p = G.pred
+      settings.update((s) => { s.touch.assist = k })
+      // The spawn point is random and booth walls hide some lanes: take the nearest target in plain view
+      const t = G.map.targets.filter((t) => t.kind === 'static' && G.phys.los({ x: p.x, y: p.y + 1.58, z: p.z }, { x: t.x, y: 1.1, z: t.z })).sort((a, b) => b.z - a.z)[0]!
+      input.yaw = Math.atan2(p.x - t.x, p.z - t.z)
+      input.pitch = Math.atan2(1.1 - (p.y + 1.58), Math.hypot(t.x - p.x, t.z - p.z))
+    }, assist)
+    // The help is worked out once per drawn frame, and frames are slow on a busy machine
+    await expect.poll(() => page.evaluate(() => window.lowcam.input.drag), { timeout: 15_000 })[assist ? 'toBeLessThan' : 'toBeGreaterThanOrEqual'](assist ? 0.7 : 1)
+    const from = await page.evaluate(() => [window.lowcam.input.yaw, window.lowcam.input.drag] as const)
+    await page.evaluate(() => {
+      const el = document.querySelector('.touch')!, ev = (t: string, x: number) => el.dispatchEvent(new PointerEvent(t, { pointerId: 77, pointerType: 'touch', clientX: x, clientY: 150, bubbles: true, cancelable: true, button: 0 }))
+      el.setPointerCapture = () => {}
+      ev('pointerdown', 400); ev('pointermove', 403); ev('pointerup', 403)
+    })
+    return { drag: from[1], moved: Math.abs(from[0] - (await page.evaluate(() => window.lowcam.input.yaw))) }
+  }
+  const helped = await swipe(1), plain = await swipe(0)
+  expect(plain.drag).toBe(1)
+  expect(helped.drag).toBeLessThan(0.7)
+  expect(helped.moved).toBeLessThan(plain.moved * 0.8)
+})
+
+test('a tap shorter than one frame still fires and reloads', async ({ page }) => {
+  await open(page)
+  await lowQuality(page)
+  await page.getByRole('button', { name: 'Training' }).click()
+  await playing(page)
+  // Down and up in one go, so that no frame can be drawn in between
+  const tap = (b: string) => page.evaluate((b) => {
+    document.querySelector<HTMLElement>('.touch')!.setPointerCapture = () => {}
+    for (const t of ['pointerdown', 'pointerup']) document.querySelector(`.tb.${b}`)!.dispatchEvent(new PointerEvent(t, { pointerId: 5, pointerType: 'touch', clientX: 600, clientY: 200, bubbles: true, cancelable: true }))
+  }, b)
+  const mag = await hud(page, 'mag')
+  await tap('fire')
+  await expect.poll(() => hud(page, 'mag'), { timeout: 10_000 }).toBe(mag - 1)
+  const reserve = await hud(page, 'reserve')
+  await page.evaluate(() => { for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyR', bubbles: true })) })
+  await expect.poll(() => hud(page, 'reserve'), { timeout: 20_000 }).toBeLessThan(reserve)
 })

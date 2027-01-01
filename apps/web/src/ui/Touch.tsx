@@ -44,6 +44,7 @@ export const TouchControls = ({ input }: { input: Input }) => {
         const b0 = base.current!
         b0.style.left = `${e.clientX}px`; b0.style.top = `${e.clientY}px`; b0.classList.add('on')
       } else look.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      input.touch.looking = look.size > 0
     }
     const move = (e: PointerEvent) => {
       if (stick?.id === e.pointerId) {
@@ -58,13 +59,14 @@ export const TouchControls = ({ input }: { input: Input }) => {
       }
       const l = look.get(e.pointerId)
       if (!l) return
-      const k = sens()
+      const k = sens() * input.drag
       input.look((e.clientX - l.x) * k, (e.clientY - l.y) * k, 1)
       l.x = e.clientX; l.y = e.clientY
     }
     const up = (e: PointerEvent) => {
       if (stick?.id === e.pointerId) { stick = null; input.touch.mx = input.touch.mz = 0; base.current!.classList.remove('on'); knob.current!.style.transform = '' }
       look.delete(e.pointerId)
+      input.touch.looking = look.size > 0
       const b = held.get(e.pointerId)
       if (b) { held.delete(e.pointerId); if (![...held.values()].includes(b)) input.touch.held.delete(b) }
     }
@@ -72,7 +74,7 @@ export const TouchControls = ({ input }: { input: Input }) => {
     const stop = (e: Event) => e.preventDefault()
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
     for (const t of ['touchstart', 'touchmove'] as const) el.addEventListener(t, stop, { passive: false }); document.addEventListener('gesturestart', stop); el.addEventListener('contextmenu', stop)
-    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.removeEventListener('touchstart', stop); el.removeEventListener('touchmove', stop); document.removeEventListener('gesturestart', stop); el.removeEventListener('contextmenu', stop); input.touch.held.clear(); input.touch.mx = input.touch.mz = 0 }
+    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.removeEventListener('touchstart', stop); el.removeEventListener('touchmove', stop); document.removeEventListener('gesturestart', stop); el.removeEventListener('contextmenu', stop); input.touch.held.clear(); input.touch.looking = false; input.touch.mx = input.touch.mz = 0 }
   }, [input])
   const show = (b: TouchButton) => (b === 'use' ? !!h.prompt : b === 'light' ? h.hasLight : b === 'grenade' ? h.nades > 0 : true)
   const on = (b: TouchButton) => (b === 'aim' && h.ads) || (b === 'crouch' && h.stance > 0) || (b === 'light' && h.light)

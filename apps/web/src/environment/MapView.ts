@@ -7,8 +7,8 @@ import { nodeOf } from '../core/assets'
 import type { MaterialLib, Probe } from '../rendering/materials'
 import { BAKE_VERSION, LightBaker } from './LightBaker'
 
-const CELL = 26
-interface Bucket { mat: string; pos: number[]; nor: number[]; uv: number[]; idx: number[]; splat?: number[] }
+const CELL = 26, PROP_CELL = 40
+interface Bucket { mat: string; col: number[]; pos: number[]; nor: number[]; uv: number[]; idx: number[]; splat?: number[] }
 interface Lod { near: Object3D[]; far: Object3D[]; x: number; z: number; dist: number }
 
 const wait = () => new Promise<void>((r) => setTimeout(r))
@@ -44,13 +44,14 @@ export class MapView {
     const { x0, x1, z0, z1 } = this.map.bounds
     for (const s of this.map.solids) {
       if (!s.visible) continue
-      const mat = `${s.mat}:${s.tint === undefined ? 'ffffff' : s.tint.toString(16).padStart(6, '0')}`
+      const { key: mat, color } = this.mats.tinted(`${s.mat}:${s.tint === undefined ? 'ffffff' : s.tint.toString(16).padStart(6, '0')}`, 'vertex')
       const key = `${mat}|${Math.floor(s.x / CELL)}|${Math.floor(s.z / CELL)}`
       let bk = by.get(key)
-      if (!bk) by.set(key, (bk = { mat, pos: [], nor: [], uv: [], idx: [] }))
+      if (!bk) by.set(key, (bk = { mat, col: [], pos: [], nor: [], uv: [], idx: [] }))
       const r = quatYX(s.ry, s.rx)
       q.set(r.x, r.y, r.z, r.w)
-      if (s.shape === 'cyl') { this.addCylinder(bk, s, q); continue }
+      const paint = () => { for (let i = bk.col.length; i < bk.pos.length; i += 3) bk.col.push(color.r, color.g, color.b) }
+      if (s.shape === 'cyl') { this.addCylinder(bk, s, q); paint(); continue }
       const half = [s.hx, s.hy, s.hz] as const
       for (let ax = 0; ax < 3; ax++) for (const sign of [-1, 1]) {
         n.set(0, 0, 0).setComponent(ax, sign)
@@ -79,6 +80,7 @@ export class MapView {
           else bk.idx.push(p, c + 1, p + 1, p, c, c + 1)
         }
       }
+      paint()
     }
     return [...by.values()]
   }
@@ -108,7 +110,7 @@ export class MapView {
       const slope = 1 - nor[i + 1]!
       splat.push(Math.min(1, Math.max(0, Math.max(1.35 - road / 2.6, 1.5 - pad / 11, slope * 4 - 0.4))))
     }
-    return { mat: 'terrain', pos: [...pos], nor, uv, idx: [...idx], splat }
+    return { mat: 'terrain', col: [], pos: [...pos], nor, uv, idx: [...idx], splat }
   }
 
   private async bake(buckets: Bucket[], progress: (f: number) => void) {
@@ -138,6 +140,7 @@ export class MapView {
       g.setAttribute('uv', new BufferAttribute(new Float32Array(b.uv), 2))
       g.setAttribute('aBake', new BufferAttribute(bake.slice(o, o + c), 3))
       g.setAttribute('aLamp', new BufferAttribute(lamp.slice(o, o + c), 3))
+      if (b.col.length) g.setAttribute('color', new BufferAttribute(new Float32Array(b.col), 3))
       if (b.splat) g.setAttribute('aSplat', new BufferAttribute(new Float32Array(b.splat), 1))
       g.setIndex(c / 3 > 65535 ? new BufferAttribute(new Uint32Array(b.idx), 1) : new BufferAttribute(new Uint16Array(b.idx), 1))
       const m = new Mesh(g, b.mat === 'terrain' ? this.mats.terrain('grass', 'dirt') : this.mats.get(b.mat, 'vertex'))
@@ -164,6 +167,9 @@ export class MapView {
     })
     const m4 = new Matrix4(), q = new Quaternion(), e = new Euler(), pos = new Vector3(), sc = new Vector3()
     const col = [0, 0, 0], lam = [0, 0, 0]
+    // Props never move, so everything of one material in one area becomes a single mesh
+    const merged = new Map<string, { spec: string; cast: boolean; col: number[]; pos: number[]; nor: number[]; uv: number[]; bake: number[]; lamp: number[]; idx: number[] }>()
+    const v = new Vector3(), nm = new Quaternion()
     for (const { type, items } of cells.values()) {
       const bake = new Float32Array(items.length * 3), lamp = new Float32Array(items.length * 3)
       items.forEach((p, i) => {
@@ -197,9 +203,49 @@ export class MapView {
         })
         return out
       }
-      const near = make(type)
       const lod = this.props.getObjectByName(type + '_lod1')
-      if (lod || type === 'grass_tuft') this.lods.push({ near, far: lod ? make(type + '_lod1') : [], x: cx, z: cz, dist: type === 'grass_tuft' ? [22, 32, 46][this.detail]! : [16, 30, 44][this.detail]! })
+      // Plants are many and small: they stay instanced and fade with distance
+      if (type === 'grass_tuft' || type === 'bush' || (lod && this.detail > 0)) {
+        const near = make(type)
+        if (lod || type === 'grass_tuft') this.lods.push({ near, far: lod ? make(type + '_lod1') : [], x: cx, z: cz, dist: type === 'grass_tuft' ? [22, 32, 46][this.detail]! : [16, 30, 44][this.detail]! })
+        continue
+      }
+      nodeOf(this.props, type).traverse((o) => {
+        const src = o as Mesh
+        if (!src.isMesh) return
+        const g = src.geometry, { key: spec, color } = this.mats.tinted((src.material as Material).name, 'instance'), cast = type !== 'lamp'
+        const ap = g.attributes.position!, an = g.attributes.normal!, au = g.attributes.uv
+        items.forEach((p, i) => {
+          const key = `${spec}|${cast}|${Math.floor(p.x / PROP_CELL)}|${Math.floor(p.z / PROP_CELL)}`
+          let b = merged.get(key)
+          if (!b) merged.set(key, (b = { spec, cast, col: [], pos: [], nor: [], uv: [], bake: [], lamp: [], idx: [] }))
+          const base = b.pos.length / 3
+          nm.setFromEuler(e.set(0, p.ry, 0))
+          for (let k = 0; k < ap.count; k++) {
+            v.fromBufferAttribute(ap, k).multiplyScalar(p.s).applyQuaternion(nm)
+            b.pos.push(v.x + p.x, v.y + p.y, v.z + p.z)
+            v.fromBufferAttribute(an, k).applyQuaternion(nm)
+            b.nor.push(v.x, v.y, v.z)
+            b.col.push(color.r, color.g, color.b)
+            b.uv.push(au?.getX(k) ?? 0, au?.getY(k) ?? 0)
+            b.bake.push(bake[i * 3]!, bake[i * 3 + 1]!, bake[i * 3 + 2]!)
+            b.lamp.push(lamp[i * 3]!, lamp[i * 3 + 1]!, lamp[i * 3 + 2]!)
+          }
+          if (g.index) for (let k = 0; k < g.index.count; k++) b.idx.push(base + g.index.getX(k))
+          else for (let k = 0; k < ap.count; k++) b.idx.push(base + k)
+        })
+      })
+    }
+    for (const b of merged.values()) {
+      const g = new BufferGeometry()
+      for (const [name, data, n] of [['position', b.pos, 3], ['color', b.col, 3], ['normal', b.nor, 3], ['uv', b.uv, 2], ['aBake', b.bake, 3], ['aLamp', b.lamp, 3]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(data), n))
+      g.setIndex(b.idx)
+      const m = new Mesh(g, this.mats.get(b.spec, 'instance'))
+      m.castShadow = b.cast
+      m.receiveShadow = true
+      m.matrixAutoUpdate = false
+      this.geos.push(g)
+      this.group.add(m)
     }
   }
 
@@ -209,7 +255,11 @@ export class MapView {
       const o = nodeOf(this.props, name).clone()
       const free = this.mats.dress(o, probe)
       this.freeDress.push(free)
-      o.traverse((m) => { m.castShadow = true; m.receiveShadow = true })
+      // On the lowest setting only the biggest part casts a shadow, and only if it is a door
+      const parts: Mesh[] = []
+      o.traverse((m) => { m.receiveShadow = true; if ((m as Mesh).isMesh) parts.push(m as Mesh) })
+      const size = (m: Mesh) => { m.geometry.computeBoundingSphere(); return m.geometry.boundingSphere!.radius }
+      parts.sort((a, b) => size(b) - size(a)).forEach((m, i) => { m.castShadow = this.detail > 0 || (name === 'door' && i === 0) })
       return o
     }
     const lit = (x: number, y: number, z: number): Probe => ({ value: this.baker.probe({ x, y, z }, new Color(), 1) })

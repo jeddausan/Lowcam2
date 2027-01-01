@@ -4,6 +4,8 @@ import { get, set } from 'idb-keyval'
 export type Quality = 'low' | 'medium' | 'high'
 export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'walk' | 'jump' | 'crouch' | 'prone' | 'leanLeft' | 'leanRight' | 'reload' | 'use' | 'grenade' | 'light' | 'primary' | 'sidearm' | 'scores'
 export type TouchButton = 'fire' | 'aim' | 'reload' | 'jump' | 'crouch' | 'sprint' | 'swap' | 'use' | 'grenade' | 'light' | 'fire2'
+/** When tilting the phone turns the view. */
+export type GyroMode = 'off' | 'aim' | 'always'
 export interface TouchPos { x: number; y: number; /** Own size of this button, 1 = normal. */ s?: number }
 
 export const DEFAULT_KEYS: Record<Action, string> = {
@@ -32,7 +34,9 @@ export const defaults = () => ({
   /** Strength 0-1 of every part of the bodycam look. */
   bodycam: { distortion: 0.55, chroma: 0.4, grain: 0.45, vignette: 0.55, compression: 0.35, blur: 0.4, exposure: 1, sway: 0.7, roll: 0.6, shake: 0.7, inertia: 0.7, overlay: 1 },
   controls: { sens: 1, aimSens: 0.75, padSens: 1, touchSens: 1, invertY: false, toggleAim: false, toggleCrouch: true, keys: { ...DEFAULT_KEYS } },
-  touch: { size: 1, opacity: 0.55, stick: 1, layout: { ...TOUCH_PRESETS.default } as Record<TouchButton, TouchPos> },
+  touch: { size: 1, opacity: 0.55, stick: 1,
+    /** Strength 0-1 of the help on touch screens. */
+    assist: 0.5, gyro: 'off' as GyroMode, gyroSens: 1, layout: { ...TOUCH_PRESETS.default } as Record<TouchButton, TouchPos> },
   audio: { master: 0.8, weapons: 1, environment: 0.7, footsteps: 1, ui: 0.7 },
   hud: { crosshair: touch, hitmarker: true },
 })

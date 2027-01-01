@@ -62,15 +62,14 @@ export class MatchHost {
     if (!m) return
     if (peer) m.peer = peer
     this.connected(id, true)
-    const p = this.match?.players.get(m.nid)
-    if (p) { p.needWorld = true; this.welcome(m) }
+    if (this.match?.players.has(m.nid)) this.welcome(m)
   }
   private connected(id: string, on: boolean) {
     const m = this.members.get(id)
     if (!m) return
     m.online = on
-    const p = this.match?.players.get(m.nid)
-    if (p) p.connected = on
+    if (on) this.match?.inTouch(m.nid)
+    else this.match?.lostTouch(m.nid)
     this.sendLobby()
   }
   leave(id: string) {
@@ -141,6 +140,7 @@ export class MatchHost {
     m.ready = false
     m.nid = this.match!.addPlayer({ name: m.name, loadout: m.loadout, team: m.team, level: m.level }).nid
     if (m.online) this.welcome(m)
+    else this.match!.lostTouch(m.nid)
   }
   private welcome(m: Member) { m.peer.send('welcome', { nid: m.nid, settings: this.settings, code: this.code, t: this.match!.time } satisfies Welcome) }
 
