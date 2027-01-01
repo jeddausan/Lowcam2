@@ -227,7 +227,7 @@ test('the crouch button slides during a sprint, and the sprint goes on', async (
   // Out on the range, where there is room to run
   await page.evaluate(() => {
     const L = window.lowcam, m = (L.session as unknown as { match: { players: Map<number, { bot: unknown; ps: { x: number; z: number } }> } }).match
-    Object.assign([...m.players.values()].find((p) => !p.bot)!.ps, { x: 6, z: -8 })
+    Object.assign([...m.players.values()].find((p) => !p.bot)!.ps, { x: 1, z: -8 })
     L.input.yaw = 0
     const w = window as unknown as { slides: number[] }
     w.slides = [L.hud.value.slide]
