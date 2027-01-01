@@ -659,7 +659,8 @@ export class Game {
 
   /** After the own fall: shows the kill again the way the other one saw it. */
   private maybeReplay() {
-    const k = this.killedBy, t = this.now - this.deadAt
+    // By the clock of the host, because the respawn does not wait for a device that draws slowly
+    const k = this.killedBy, t = k ? (this.last?.t ?? 0) - k.t : 0
     if (!k || t < REPLAY_DELAY || !settings.value.hud.replay || this.finished || this.last?.m.phase === 'ended') return
     this.killedBy = null
     const resp = this.last?.resp ?? -1, c = this.tape.cut(k.nid, k.t, resp < 0 ? 4 : resp - 0.1)

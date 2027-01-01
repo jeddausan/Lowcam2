@@ -229,6 +229,19 @@ describe('message validation', () => {
   })
 })
 
+describe('what a player is sent', () => {
+  it('an opponent in plain view is in every single snapshot', () => {
+    const { m, a, b } = duel()
+    let missing = 0
+    for (let i = 0; i < 3 * TICK_RATE; i++) {
+      m.tick()
+      if (i % 2 === 0 && !m.snapshot(a.nid).p.some((r) => r[0] === b.nid)) missing++
+      m.endTick()
+    }
+    expect(missing).toBe(0)
+  })
+})
+
 describe('gun game', () => {
   const gun = (o = {}) => duel({ mode: 'gun', scoreLimit: 2, ...o })
   it('hands out the next weapon after enough kills, and nothing else', () => {

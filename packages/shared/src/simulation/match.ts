@@ -514,7 +514,8 @@ export class Match {
       if (a.bot) continue
       const views = a.ps.alive || !this.rules.teams ? [a] : all.filter((m) => m.team === a.team && (m.ps.alive || m === a))
       for (const b of all) {
-        if (a === b || (a.relevant.get(b.nid) ?? 0) > this.time) continue
+        // Renewed well before it runs out, or everybody in view would drop out of a snapshot or two each time
+        if (a === b || (a.relevant.get(b.nid) ?? 0) > this.time + 0.25) continue
         if (!this.enemies(a, b) || views.some((v) => this.mightSee(v.ps, b.ps))) a.relevant.set(b.nid, this.time + 0.5)
       }
     }
