@@ -1,6 +1,6 @@
 import { Color, Matrix4, Object3D, Vector3 } from 'three'
 import {
-  Act, activeWeapon, canSlide, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
+  Act, activeWeapon, canSlide, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, GUN_LADDER, gunStep, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
   WEAPON_IDS, WEAPONS, WPN_BOMB, WPN_FALL, WPN_GRENADE, type Cmd, type GameEvent, type MapDef, type MatchResult, type PlayerState, type RemoteRow, type RosterRow, type Snapshot, type StepSink, type Surface, type Vec3, type WeaponConfig,
 } from '@lowcam/shared'
 import { Operator } from '../animation/Operator'
@@ -217,6 +217,7 @@ export class Game {
       r.name = this.roster.get(n)?.[1] ?? r.name
       if (!this.roster.has(n)) { r.op.dispose(); this.remotes.delete(n) }
     }
+    this.ladder(rows)
     hud.set({ roster: rows, team: this.team })
   }
   private reconcile(s: Snapshot, spawned: boolean) {
@@ -522,6 +523,15 @@ export class Game {
     this.fpsN = 0; this.fpsT = 0
   }
 
+  private rung = 0
+  /** Gun Game: tells about the weapon that was just handed over. */
+  private ladder(rows: RosterRow[]) {
+    if (hud.value.mode !== 'gun') return
+    const now = gunStep(rows.find((r) => r[0] === this.session.nid)?.[4] ?? 0, hud.value.limit)
+    if (now > this.rung && now < GUN_LADDER.length) { this.banner(WEAPONS[GUN_LADDER[now]!].name, now === GUN_LADDER.length - 1 ? 'The last one' : `Weapon ${now + 1} of ${GUN_LADDER.length}`); audio.play('switch', { bus: 'weapons', gain: 0.6 }) }
+    this.rung = now
+  }
+
   private readonly lum = (c: Color) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11
   private lighting(dt: number, at: Vector3) {
     if (this.now >= this.probeAt) {
@@ -713,7 +723,7 @@ export class Game {
     if (!s) return
     const mode = hud.value.mode, sc = s.m.score
     let score = sc
-    if (mode === 'ffa') { const mine = this.roster.get(this.session.nid)?.[4] ?? 0; score = [mine, Math.max(0, ...[...this.roster.values()].filter((r) => r[0] !== this.session.nid).map((r) => r[4]))] }
+    if (mode === 'ffa' || mode === 'gun') { const mine = this.roster.get(this.session.nid)?.[4] ?? 0; score = [mine, Math.max(0, ...[...this.roster.values()].filter((r) => r[0] !== this.session.nid).map((r) => r[4]))] }
     const same = (a: readonly number[], b: readonly number[]) => a[0] === b[0] && a[1] === b[1]
     const ps = this.rangeStats, pr = hud.value.range
     hud.set({

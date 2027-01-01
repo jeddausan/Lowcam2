@@ -5,11 +5,12 @@ import type { Vec3 } from '../utilities/math'
 import { WEAPON_IDS, type HitPart, type Loadout, type WeaponId } from '../weapons'
 import type { Cmd, PackedPlayer } from '../simulation/player'
 
-export const MODES = ['tdm', 'ffa', 'snd', 'training'] as const
+export const MODES = ['tdm', 'ffa', 'gun', 'snd', 'training'] as const
 export type ModeId = (typeof MODES)[number]
 export const MODE_INFO: Record<ModeId, { name: string; blurb: string; teams: boolean }> = {
   tdm: { name: 'Team Deathmatch', blurb: 'Two teams, respawns on, first to the score limit', teams: true },
   ffa: { name: 'Free For All', blurb: 'Everyone for themselves', teams: false },
+  gun: { name: 'Gun Game', blurb: 'Kills hand you the next weapon. First through all seven wins', teams: false },
   snd: { name: 'Search and Destroy', blurb: 'One life per round. Plant the charge or stop it', teams: true },
   training: { name: 'Training', blurb: 'Shooting range with live accuracy', teams: false },
 }
@@ -31,7 +32,7 @@ export const LoadoutSchema = z.object({
   costume: z.number().int().min(0).max(15).default(0),
 })
 export const MatchSettingsSchema = z.object({
-  mode: z.enum(['tdm', 'ffa', 'snd']), map: z.enum(COMBAT_MAPS), maxPlayers: z.number().int().min(2).max(12),
+  mode: z.enum(['tdm', 'ffa', 'gun', 'snd']), map: z.enum(COMBAT_MAPS), maxPlayers: z.number().int().min(2).max(12),
   bots: z.number().int().min(0).max(11), botSkill: z.number().int().min(0).max(2),
   scoreLimit: z.number().int().min(1).max(100), minutes: z.number().int().min(2).max(30), friendlyFire: z.boolean(), open: z.boolean(),
 })
