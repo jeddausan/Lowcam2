@@ -15,7 +15,7 @@ const ITEMS: [string, string, () => void][] = [
   ['Play', 'Against bots on this device', () => go('play')],
   ['Multiplayer', 'Quick match, or friends by code', () => go('multiplayer')],
   ['Training', 'Shooting range', () => void startTraining()],
-  ['Loadout', 'Weapons and finishes', () => go('loadout')],
+  ['Loadout', 'Weapons and costumes', () => go('loadout')],
   ['Settings', '', () => go('settings')],
 ]
 const SMALL: [string, () => void][] = [['Profile', () => go('profile')], ['Statistics', () => go('stats')], ['Credits', () => go('credits')]]

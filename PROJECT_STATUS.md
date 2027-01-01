@@ -14,6 +14,7 @@
 
 - Lighting and picture: bounced sunlight in the bake, new sky and sun per map, outline light on people, sharpening, colour grade and glow on every quality. Phones render at up to 1.35 times the screen's CSS size (was 0.85) and fall back by themselves. Same size in software rendering: 97 ms before, 139 ms now; lowest step 41 ms before, 50 ms now.
 - Rendering: static props and walls share one mesh per texture and area, shadows refresh every 2nd or 3rd frame below High. Draw calls in the same view: 434 to 140 (Industrial) and 453 to 167 (Abandoned), same picture
+- Costumes: kept in the profile and worn in a match (browser test), all on one skeleton in the model file, older pages without the field still join (unit tests). Four soldiers in view: 92 to 53 draw calls, about 3800 to 7400 triangles each, same frame time within a few percent without a graphics card
 - Slide: trigger, cooldown, stamina, low ceilings, jumping and shooting out of it (unit tests); by touch during a sprint (browser test)
 - Joining by code starts a second attempt when the first connection leads nowhere (browser test)
 

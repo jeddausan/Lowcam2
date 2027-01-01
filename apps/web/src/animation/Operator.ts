@@ -1,17 +1,21 @@
-import { AnimationMixer, Bone, Color, Group, Object3D, Quaternion, Sphere, Vector3, type AnimationAction, type Mesh, type SkinnedMesh } from 'three'
+import { AnimationMixer, Bone, Color, Group, Matrix4, Object3D, Quaternion, Sphere, Vector3, SkinnedMesh, type AnimationAction, type Skeleton } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { Act, ATTACH_IDS, lerpAngle, RF, WEAPONS, WEAPON_IDS, wrapAngle, type AttachId, type WeaponId } from '@lowcam/shared'
 import type { ModelSet } from '../core/assets'
 import type { MaterialLib, Probe } from '../rendering/materials'
-import { UNIFORMS } from '../settings/settings'
+import { COSTUMES } from '../settings/settings'
 import { WeaponModel } from '../weapons/ViewModel'
+import { lookKey, outfit, type Look } from './outfit'
 
 export interface OperatorState { x: number; y: number; z: number; yaw: number; pitch: number; h: number; lean: number; vx: number; vz: number; flags: number; weapon: number; attach: number; act: number; actT: number; skin: number }
 
-/** Ground speed at which each cycle was animated. */
-const CLIPS: Record<string, number> = { idle: 0, walk: 1.75, run: 3.9, sprint: 5.6, crouch_idle: 0, crouch_walk: 1.7, prone_idle: 0, prone_crawl: 0.8, jump: 0, fall: 0, land: 0, land_hard: 0, step: 0, slide: 0, death_back: 0, death_front: 0 }
+/** Metres per cycle (two steps) and the speed each was made for. They share one clock, so the feet stay in step while blending. */
+const GAIT = { walk: [1.5, 1.64], jog: [2.15, 3.04], run: [2.68, 4.29], sprint: [3.14, 5.8], crouch_walk: [1.3, 1.64] } as const
+const UPRIGHT = ['walk', 'jog', 'run', 'sprint'] as const
+/** Ground speed of the crawl. */
+const CRAWL = 0.8
 /** Clips that repeat although they do not follow the ground speed. */
-const LOOPS = new Set(['idle', 'crouch_idle', 'prone_idle', 'fall', 'step', 'slide'])
+const LOOPS = new Set(['idle', 'crouch_idle', 'prone_idle', 'prone_crawl', 'fall', 'step', 'slide', ...Object.keys(GAIT)])
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1)
 
 /** A player as others see him: blended body animation, aim-driven spine, and arms that hold the weapon by inverse kinematics. */
@@ -32,6 +36,7 @@ export class Operator {
   private key = ''
   private lower = 0
   private kick = 0
+  private swing = 0
   private flinch = 0
   private landT = 0
   private landClip = 'land'
@@ -42,33 +47,52 @@ export class Operator {
   private readonly lean = new Vector3()
   private wasAir = false
   private air = 0
+  /** Cycles walked so far. The left foot comes down at whole numbers, the right one half way between. */
+  private phase = 0
+  private readonly skeleton: Skeleton
+  private look = ''
   private free: () => void = () => {}
 
-  constructor(private readonly models: ModelSet, private readonly mats: MaterialLib, uniform: number) {
+  constructor(private readonly models: ModelSet, private readonly mats: MaterialLib, look: Look) {
     this.body = clone(models.operator)
     this.root.add(this.body)
+    const all: SkinnedMesh[] = []
     this.body.traverse((o) => {
       if ((o as Bone).isBone) this.bone[o.name] = o as Bone
-      if ((o as Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true }
-      // Wide enough for every pose, lying down included, so that nobody disappears at the edge of the picture
-      if ((o as SkinnedMesh).isSkinnedMesh) (o as SkinnedMesh).boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 2.4)
+      if ((o as SkinnedMesh).isSkinnedMesh) all.push(o as SkinnedMesh)
     })
-    this.setUniform(uniform)
+    // The file holds every costume. Only the bones are kept, the chosen one is put together from shared geometry
+    this.skeleton = all[0]!.skeleton
+    for (const m of all) m.removeFromParent()
+    this.setLook(look)
     this.mixer = new AnimationMixer(this.body)
     for (const c of models.clips) {
       const a = this.mixer.clipAction(c)
-      if (!(CLIPS[c.name]! > 0) && !LOOPS.has(c.name)) { a.setLoop(2200, 1); a.clampWhenFinished = true }
+      if (!LOOPS.has(c.name)) { a.setLoop(2200, 1); a.clampWhenFinished = true }
       a.play().setEffectiveWeight(0)
       this.act.set(c.name, a)
       this.weight.set(c.name, 0)
     }
     this.root.add(this.hold)
   }
-  setUniform(u: number) {
+  setLook(l: Look) {
+    if (lookKey(l) === this.look) return
+    this.look = lookKey(l)
     this.free()
-    const c = UNIFORMS[u]?.c
-    this.free = this.mats.dress(this.body, this.probe, (f) => (f === 'uniform' ? c : null))
+    const camo = (COSTUMES[l.costume] ?? COSTUMES[0]).camo
+    const meshes = [...outfit(this.models.operator, l)].map(([kind, g]) => {
+      const m = new SkinnedMesh(g, this.mats.soldier(kind, camo, this.probe))
+      m.castShadow = m.receiveShadow = true
+      // Wide enough for every pose, lying down included, so that nobody disappears at the edge of the picture
+      m.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 2.4)
+      m.bind(this.skeleton, new Matrix4())
+      this.body.add(m)
+      return m
+    })
+    this.free = () => { for (const m of meshes) { m.removeFromParent(); (m.material as { dispose(): void }).dispose() } }
   }
+  /** Goes up by one with every foot that comes down. */
+  get steps() { return Math.floor(this.phase * 2) }
   private setWeapon(id: WeaponId, attach: AttachId[], skin: number) {
     const key = `${id}|${attach.join()}|${skin}`
     if (key === this.key) return
@@ -112,12 +136,17 @@ export class Operator {
     if (this.dead) { this.deadFor += dt; want[this.deathClip] = 1 } else if (slide) want.slide = 1
     else if (air && !prone) want[this.air > 0.42 ? 'fall' : 'jump'] = 1
     else if (prone) want[speed > 0.15 ? 'prone_crawl' : 'prone_idle'] = 1
-    else if (crouch) want[speed > 0.3 ? 'crouch_walk' : 'crouch_idle'] = 1
+    else if (crouch) { want.crouch_walk = speed < 0.25 ? 0 : Math.min(1, 0.3 + speed); want.crouch_idle = 1 - want.crouch_walk }
     else if (this.landT > 0 && speed < 2) want[this.landClip] = 1
     else if (speed < 0.25) want[this.stepping ? 'step' : 'idle'] = 1
-    else if (speed < 3.3) want.walk = 1
-    else if (speed < 5.1) want.run = 1
-    else want.sprint = 1
+    else {
+      // Between two gaits both play, as much of each as the speed asks for
+      const i = Math.max(0, UPRIGHT.findLastIndex((g) => speed >= GAIT[g][1])), a = UPRIGHT[i]!, b = UPRIGHT[i + 1]
+      const k = b ? Math.min(1, Math.max(0, (speed - GAIT[a][1]) / (GAIT[b][1] - GAIT[a][1]))) : 0, go = Math.min(1, 0.35 + speed * 0.5)
+      want[a] = (1 - k) * go
+      if (b) want[b] = k
+      want.idle = (1 - k) * (1 - go)
+    }
     const rate = Math.min(1, dt * (this.dead || slide ? 14 : 9))
     // Legs run along the movement direction; walking backwards plays the cycle in reverse
     const f = -Math.sin(s.yaw) * s.vx - Math.cos(s.yaw) * s.vz, r = Math.cos(s.yaw) * s.vx - Math.sin(s.yaw) * s.vz
@@ -136,11 +165,14 @@ export class Operator {
     const push = v1.set(s.vx, 0, s.vz).sub(this.vel).multiplyScalar(1 / Math.max(dt, 1e-3)).clampLength(0, 14)
     this.vel.set(s.vx, 0, s.vz)
     this.lean.lerp(free ? push.multiplyScalar(0.011) : push.set(0, 0, 0), k).clampLength(0, 0.085)
+    let stride = 0, sum = 0
+    for (const g of Object.keys(GAIT) as (keyof typeof GAIT)[]) { const q = want[g] ?? 0; stride += GAIT[g][0] * q * q; sum += q }
+    if (sum > 0) this.phase += (speed * dt * (backwards ? -1 : 1)) / Math.max(0.5, stride / sum)
     for (const [n, a] of this.act) {
       const v = this.weight.get(n)!, nv = v + ((want[n] ?? 0) - v) * rate
       this.weight.set(n, nv)
       a.setEffectiveWeight(nv < 0.01 ? 0 : nv)
-      if (CLIPS[n]! > 0) a.setEffectiveTimeScale((speed / CLIPS[n]!) * (backwards ? -1 : 1))
+      if (n in GAIT) { a.setEffectiveTimeScale(0); a.time = (this.phase - Math.floor(this.phase)) * a.getClip().duration } else if (n === 'prone_crawl') a.setEffectiveTimeScale((speed / CRAWL) * (backwards ? -1 : 1))
     }
     this.mixer.update(dt)
     // Falling bodies twist until they lie along the shot
@@ -173,7 +205,12 @@ export class Operator {
     const busy = s.act === Act.RELOAD || s.act === Act.SWITCH
     if (busy) q.multiply(qb.setFromAxisAngle(X, -0.35)).multiply(qb.setFromAxisAngle(Z, -0.3))
     q.multiply(qb.setFromAxisAngle(Z, -s.lean * 0.3))
+    // The weapon swings with the steps, most of all when carried in a sprint
+    const swing = sum > 0 ? Math.min(1, speed / 5.5) * (ads ? 0.3 : 1) * (sprint ? 1.8 : 1) : 0, beat = this.phase * Math.PI * 2
+    this.swing += (swing - this.swing) * Math.min(1, dt * 8)
+    q.multiply(qb.setFromAxisAngle(Y, Math.cos(beat) * 0.045 * this.swing)).multiply(qb.setFromAxisAngle(Z, Math.sin(beat) * 0.05 * this.swing))
     const off = v5.set(pistol ? 0.03 : 0.1, pistol ? 0.03 : (ads ? 0.055 : -0.05) - (busy ? 0.08 : 0), (pistol ? -0.46 : -0.3) + this.kick * 0.03).applyQuaternion(q)
+    off.addScaledVector(right, Math.cos(beat - 0.6) * 0.012 * this.swing).y -= Math.cos(beat * 2 - 1.9) * 0.011 * this.swing
     this.hold.position.copy(chest).add(off).sub(this.root.position)
     this.hold.quaternion.copy(q)
     // Magazine and bolt follow the networked action

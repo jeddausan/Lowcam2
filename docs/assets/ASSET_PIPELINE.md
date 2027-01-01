@@ -33,3 +33,10 @@ world space, which is what hides the tiling.
 Maps are data in `packages/shared/src/maps`, built with `MapBuilder`. The same data makes the collision, the
 navigation mesh and the picture. Light is baked per vertex when a map is first opened and kept in IndexedDB.
 Raise `BAKE_VERSION` in `LightBaker.ts` after changing the baker.
+
+## Soldiers
+`blender/character.py` writes one file with the shared body (`base`), one set of gear per costume (`c0` to `c5`, in the order of
+`COSTUMES` in `apps/web/src/settings/settings.ts`) and all animations on one skeleton. Contact shadows are baked per vertex.
+The client merges body and gear into one mesh per surface (`apps/web/src/animation/outfit.ts`). The walking and running cycles in
+`GAITS` place the feet by inverse kinematics; their stride lengths and speeds must match `GAIT` in `Operator.ts`.
+A new costume needs a function in `COSTUMES` of the Blender script, an entry in `settings.ts` and a rebuild.

@@ -1,5 +1,5 @@
 import type { MatchResult } from '@lowcam/shared'
-import { levelOf, profile, SKINS, UNIFORMS, type Profile } from './settings'
+import { COSTUMES, levelOf, profile, SKINS, UNIFORMS, type Profile } from './settings'
 
 export const ACHIEVEMENTS: { id: string; name: string; text: string; got: (p: Profile, r: Row | null) => boolean }[] = [
   { id: 'first', name: 'On record', text: 'Finish a match', got: (p) => p.stats.matches >= 1 },
@@ -36,6 +36,7 @@ export const applyResult = (res: MatchResult, nid: number): Reward | null => {
   })
   const to = levelOf(profile.value.xp)
   for (const s of SKINS) if (s.level > from && s.level <= to) unlocked.push(`${s.name} finish`)
+  for (const c of COSTUMES) if (c.level > from && c.level <= to) unlocked.push(`${c.name} costume`)
   for (const u of UNIFORMS) if (u.level > from && u.level <= to) unlocked.push(`${u.name} uniform`)
   return { xp, from, to, unlocked, won }
 }

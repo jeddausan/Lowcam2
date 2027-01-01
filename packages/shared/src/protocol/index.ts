@@ -27,6 +27,8 @@ export const LoadoutSchema = z.object({
   primary: z.enum(WEAPON_IDS as [WeaponId, ...WeaponId[]]),
   attach: z.partialRecord(z.enum(WEAPON_IDS as [WeaponId, ...WeaponId[]]), z.array(z.string().max(16)).max(6)),
   skin: z.number().int().min(0).max(15), uniform: z.number().int().min(0).max(15),
+  // Pages from before costumes do not send one
+  costume: z.number().int().min(0).max(15).default(0),
 })
 export const MatchSettingsSchema = z.object({
   mode: z.enum(['tdm', 'ffa', 'snd']), map: z.enum(COMBAT_MAPS), maxPlayers: z.number().int().min(2).max(12),
@@ -42,8 +44,8 @@ export const DEFAULT_SETTINGS: MatchSettings = { mode: 'tdm', map: 'industrial',
 
 // ---- Server → client ----
 export type Phase = 'countdown' | 'live' | 'roundEnd' | 'ended'
-/** nid, name, team, bot, kills, deaths, assists, ping, uniform, skin, level, connected */
-export type RosterRow = [number, string, number, number, number, number, number, number, number, number, number, number]
+/** nid, name, team, bot, kills, deaths, assists, ping, uniform, skin, level, connected, costume */
+export type RosterRow = [number, string, number, number, number, number, number, number, number, number, number, number, number]
 /** nid, x, y, z, yaw, pitch, height, lean, vx, vz, flags, weapon index, attachment mask, action, action progress, hp (team-mates only, else -1), skin */
 export type RemoteRow = number[]
 export const RF = { ALIVE: 1, SPRINT: 2, GROUND: 4, LIGHT: 8, ADS: 16, MAGOUT: 32, BUSY: 64, SLIDE: 128 } as const

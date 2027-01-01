@@ -1,8 +1,9 @@
 import {
-  Color, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Material, type Mesh, type Object3D, type Texture, type WebGLProgramParametersWithUniforms,
+  Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Material, type Mesh, type Object3D, type Texture, type WebGLProgramParametersWithUniforms,
 } from 'three'
 import type { MatId } from '@lowcam/shared'
 import { assetUrl } from '../core/assets'
+import type { Camo } from '../settings/settings'
 
 /** Metres covered by one repetition, normal strength, metalness. */
 const TEX: Record<MatId, [size: number, normal: number, metal: number]> = {
@@ -58,6 +59,36 @@ const patch = (m: MeshStandardMaterial, src: LightSource, probe?: Probe, splat?:
       .replace('#include <fog_fragment>', HAZE)
   }
   m.customProgramCacheKey = () => src + (splat ? 's' : '') + stain
+}
+
+/** Textures carry a mid-grey base; tints were chosen for the final colour. */
+const gain = (id: string) => (id === 'metal' || id === 'cloth' ? 1.7 : id === 'rubber' ? 3.4 : 1.15)
+/** Final colour of a material name, for models that carry their tints per vertex. */
+export const tintOf = (spec: string): Color => {
+  const [id = '', hex = 'ffffff', flag = ''] = spec.split(':')
+  return new Color('#' + hex).multiplyScalar(flag === 'lens' ? 1 : gain(id))
+}
+/** Blotches that darken and lighten the cloth, repeating seamlessly. */
+const camoTexture = (kind: Camo): DataTexture => {
+  const n = 128, px = new Uint8Array(n * n * 4), cell = kind === 'digital' ? 4 : 1
+  const hash = (x: number, y: number, s: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v) }
+  const noise = (x: number, y: number, f: number, s: number) => {
+    const u = (x / n) * f, v = (y / n) * f, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, e = a * a * (3 - 2 * a), g = b * b * (3 - 2 * b), h = (p: number, q: number) => hash(p % f, q % f, s)
+    return (h(i, j) * (1 - e) + h(i + 1, j) * e) * (1 - g) + (h(i, j + 1) * (1 - e) + h(i + 1, j + 1) * e) * g
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const cx = Math.floor(x / cell) * cell, cy = Math.floor(y / cell) * cell
+    const m = (s: number) => noise(cx, cy, 6, s) * 0.65 + noise(cx, cy, 16, s + 5) * 0.35
+    // Multipliers around 1, stored at half their value
+    const c = m(1) > 0.6 ? [0.42, 0.42, 0.44] : m(2) > 0.57 ? [1.42, 1.34, 1.12] : m(3) > 0.56 ? [0.78, 0.66, 0.54] : [1, 1, 1]
+    px.set([...c.map((v) => v * 127.5), 255], (y * n + x) * 4)
+  }
+  const t = new DataTexture(px, n, n)
+  t.wrapS = t.wrapT = RepeatWrapping
+  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter
+  t.generateMipmaps = true
+  t.needsUpdate = true
+  return t
 }
 
 export class MaterialLib {
@@ -120,8 +151,7 @@ export class MaterialLib {
         std.map = this.texture(id, 'a')
         std.roughnessMap = this.texture(id, 'r')
         if (this.detailed) { std.normalMap = this.texture(id, 'n'); std.normalScale = new Vector2(normal, normal) }
-        // Textures carry a mid-grey base; tints were chosen for the final colour.
-        if (hex !== 'ffffff') std.color.multiplyScalar(id === 'metal' || id === 'cloth' ? 1.7 : id === 'rubber' ? 3.4 : 1.15)
+        if (hex !== 'ffffff') std.color.multiplyScalar(gain(id))
       }
       if (flag === 'mesh') { std.transparent = true; std.opacity = 0.42; std.depthWrite = false }
       patch(std, src, probe, undefined, src !== 'vertex' ? 'none' : !this.detailed ? 'cheap' : id === 'corrugated' ? 'rust' : 'dirt')
@@ -129,6 +159,22 @@ export class MaterialLib {
     }
     m.name = spec
     if (!probe) this.mats.set(key, m)
+    return m
+  }
+  /** For merged soldiers: tint and contact shadow come per vertex, its alpha says where the uniform (and its camouflage) is. */
+  soldier(kind: string, camo: Camo, probe: Probe): Material {
+    const [id, flag] = kind.split(':'), m = this.get(`${id}:ffffff:${flag ?? ''}`, 'probe', probe) as MeshStandardMaterial
+    m.vertexColors = true
+    if (id !== 'cloth') return m
+    const base = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey()
+    let t = camo === 'none' ? undefined : this.tex.get('camo_' + camo)
+    if (!t && camo !== 'none') this.tex.set('camo_' + camo, (t = camoTexture(camo)))
+    m.onBeforeCompile = (s, r) => {
+      base(s, r)
+      if (t) s.uniforms.uCamo = { value: t }
+      s.fragmentShader = (t ? 'uniform sampler2D uCamo;\n' : '') + s.fragmentShader.replace('#include <color_fragment>', `diffuseColor.rgb *= vColor.rgb; ${t ? 'diffuseColor.rgb *= mix(vec3(1.0), texture2D(uCamo, vMapUv * 0.3).rgb * 2.0, vColor.a);' : ''}`)
+    }
+    m.customProgramCacheKey = () => key + 'soldier' + (t ? 'camo' : '')
     return m
   }
   terrain(a: MatId, b: MatId): Material {

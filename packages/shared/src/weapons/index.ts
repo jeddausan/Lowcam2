@@ -67,8 +67,8 @@ export const ATTACHMENTS: Record<AttachId, AttachConfig> = {
 }
 export const ATTACH_IDS = Object.keys(ATTACHMENTS) as AttachId[]
 
-export interface Loadout { primary: WeaponId; attach: Partial<Record<WeaponId, AttachId[]>>; skin: number; uniform: number }
-export const DEFAULT_LOADOUT: Loadout = { primary: 'mr7', attach: { mr7: ['reddot', 'flashlight'], longbow: ['scope4'], warden: ['scope4'], c17: ['flashlight'] }, skin: 0, uniform: 0 }
+export interface Loadout { primary: WeaponId; attach: Partial<Record<WeaponId, AttachId[]>>; skin: number; uniform: number; costume: number }
+export const DEFAULT_LOADOUT: Loadout = { primary: 'mr7', attach: { mr7: ['reddot', 'flashlight'], longbow: ['scope4'], warden: ['scope4'], c17: ['flashlight'] }, skin: 0, uniform: 0, costume: 0 }
 
 /** Drops anything that does not exist, does not fit, or doubles up a slot. */
 export const sanitizeAttachments = (id: WeaponId, list: readonly string[] | undefined): AttachId[] => {

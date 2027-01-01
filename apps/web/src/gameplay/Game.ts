@@ -4,6 +4,7 @@ import {
   WEAPON_IDS, WEAPONS, WPN_BOMB, WPN_FALL, WPN_GRENADE, type Cmd, type GameEvent, type MapDef, type MatchResult, type PlayerState, type RemoteRow, type RosterRow, type Snapshot, type StepSink, type Surface, type Vec3, type WeaponConfig,
 } from '@lowcam/shared'
 import { Operator } from '../animation/Operator'
+import { lookKey, type Look } from '../animation/outfit'
 import { audio, type Sound } from '../audio/AudioEngine'
 import { BodycamRig } from '../camera/BodycamRig'
 import { nodeOf, type ModelSet } from '../core/assets'
@@ -15,12 +16,12 @@ import { NetRoom, type Session } from '../networking/session'
 import { MaterialLib, switchedLights, type Probe } from '../rendering/materials'
 import { lensOf } from '../rendering/BodycamPass'
 import { Renderer } from '../rendering/Renderer'
-import { profile, settings, UNIFORMS } from '../settings/settings'
+import { COSTUMES, profile, settings, UNIFORMS } from '../settings/settings'
 import { ViewModel } from '../weapons/ViewModel'
 import { hud, initialHud, live, markers, mapView, type FeedRow, type Marker } from './hud'
 import { KillLog } from './kills'
 
-interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; uniform: number; reloading: boolean; sliding: boolean }
+interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; look: string; reloading: boolean; sliding: boolean }
 export interface GameHooks { result: (r: MatchResult, nid: number) => void; fatal: (msg: string) => void }
 
 const weaponName = (w: number) => (w === WPN_GRENADE ? 'Grenade' : w === WPN_BOMB ? 'Charge' : w === WPN_FALL ? 'Fall' : (WEAPONS[WEAPON_IDS[w]!]?.name ?? ''))
@@ -124,7 +125,7 @@ export class Game {
       progress(0.93, 'Preparing shaders')
       const g = new Game(session, input, r, mats, phys, world, fx, vm, viewProbe, models, hooks)
       // Everything that can appear later is compiled now, so the first shot does not stutter.
-      const warm = new Operator(models, mats, 0)
+      const warm = new Operator(models, mats, { costume: 1, uniform: 0 })
       warm.update({ x: 0, y: -50, z: 0, yaw: 0, pitch: 0, h: 1.78, lean: 0, vx: 0, vz: 0, flags: RF.ALIVE | RF.GROUND, weapon: 0, attach: 0, act: 0, actT: 0, skin: 0 }, 0)
       r.scene.add(warm.root)
       await Promise.all([r.gl.compileAsync(r.scene, r.camera), r.gl.compileAsync(r.view, r.camera)])
@@ -183,8 +184,8 @@ export class Game {
       let r = this.remotes.get(row[0]!)
       if (!r) {
         const info = this.roster.get(row[0]!)
-        const op = new Operator(this.models, this.mats, this.uniformOf(row[0]!))
-        r = { op, buf: [], step: 0, probeAt: 0, seen: 0, row: null, name: info?.[1] ?? '', hp: 100, uniform: this.uniformOf(row[0]!), reloading: false, sliding: false }
+        const op = new Operator(this.models, this.mats, this.lookOf(row[0]!))
+        r = { op, buf: [], step: 0, probeAt: 0, seen: 0, row: null, name: info?.[1] ?? '', hp: 100, look: lookKey(this.lookOf(row[0]!)), reloading: false, sliding: false }
         this.remotes.set(row[0]!, r)
         this.r.scene.add(op.root)
       }
@@ -202,18 +203,17 @@ export class Game {
     if (s.result && !this.finished) { this.finished = true; hud.set({ result: s.result }); this.hooks.result(s.result, this.session.nid) }
   }
   /** Side colours beat personal ones in team modes, so friend and foe differ at a glance. */
-  private uniformOf(nid: number) {
+  private lookOf(nid: number): Look {
     const row = this.roster.get(nid)
-    if (!row) return 0
-    if (hud.value.teams) return row[2] === 0 ? 4 : 1
-    return row[3] ? nid % UNIFORMS.length : row[8]
+    if (!row) return { costume: 0, uniform: 0 }
+    return { costume: (row[12] ?? 0) % COSTUMES.length, uniform: hud.value.teams ? (row[2] === 0 ? 4 : 1) : row[3] ? nid % UNIFORMS.length : row[8] }
   }
   private setRoster(rows: RosterRow[]) {
     this.roster = new Map(rows.map((r) => [r[0], r]))
     this.team = this.roster.get(this.session.nid)?.[2] ?? 0
     for (const [n, r] of this.remotes) {
-      const u = this.uniformOf(n)
-      if (u !== r.uniform) { r.uniform = u; r.op.setUniform(u) }
+      const l = this.lookOf(n)
+      if (lookKey(l) !== r.look) { r.look = lookKey(l); r.op.setLook(l) }
       r.name = this.roster.get(n)?.[1] ?? r.name
       if (!this.roster.has(n)) { r.op.dispose(); this.remotes.delete(n) }
     }
@@ -586,10 +586,9 @@ export class Game {
       }
       r.sliding = sliding
       if (alive && !sliding && row[10]! & RF.GROUND && sp > 0.5 && far < 40) {
-        const before = Math.floor(r.step)
-        r.step += (sp * dt) / (sp > 5 ? 1.57 : 1.34)
-        if (Math.floor(r.step) !== before) this.footstep({ x: row[1]!, y: row[2]!, z: row[3]! }, sp > 5 ? 1.2 : sp > 3.4 ? 0.85 : 0.22, false)
+        if (r.op.steps !== r.step) this.footstep({ x: row[1]!, y: row[2]!, z: row[3]! }, sp > 5 ? 1.2 : sp > 3.4 ? 0.85 : 0.22, false)
       }
+      r.step = r.op.steps
       if (row[13] === Act.RELOAD && far < 14 && !r.reloading) audio.play('mag_out', { at: r.op.muzzle, bus: 'weapons', gain: 0.5, delay: 0.4 });
       r.reloading = row[13] === Act.RELOAD
     }
