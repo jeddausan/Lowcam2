@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { COMBAT_MAPS, dist, loadMap, Nav, PhysicsWorld, STANCE_HEIGHT } from '@lowcam/shared'
+import { COMBAT_MAPS, dist, distXZ, loadMap, Nav, PhysicsWorld, STANCE_HEIGHT } from '@lowcam/shared'
 import { init } from './helpers'
 
 beforeAll(init)
@@ -22,6 +22,9 @@ describe.each(COMBAT_MAPS)('map %s', (id) => {
       const path = nav.path(from, p), end = path?.at(-1)
       expect(end && dist(end, p) < 1.3, `${kind} ${p.x},${p.y},${p.z} unreachable, path ends at ${JSON.stringify(end)}`).toBe(true)
     }
+  })
+  it('finds random places that are really near', () => {
+    for (const site of map.sites) for (const radius of [1.3, 5, 9]) for (let i = 0; i < 60; i++) expect(distXZ(nav.around(site, radius)!, site)).toBeLessThan(radius + 0.51)
   })
   it('has no line of sight between the team spawns', () => {
     const eye = (s: { x: number; y: number; z: number }) => ({ x: s.x, y: s.y + 1.6, z: s.z })

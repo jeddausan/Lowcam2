@@ -1,7 +1,7 @@
 import { init, NavMeshQuery, type NavMesh } from 'recast-navigation'
 import { generateSoloNavMesh } from '@recast-navigation/generators'
 import type { MapDef } from '../maps/types'
-import type { Vec3 } from '../utilities/math'
+import { distXZ, type Vec3 } from '../utilities/math'
 import { collisionSolids, quatYX, terrainMesh } from './physics'
 
 let ready: Promise<void> | null = null
@@ -55,9 +55,19 @@ export class Nav {
     const r = this.query.findClosestPoint(p, { halfExtents: EXT })
     return r.success ? { x: r.point.x, y: r.point.y, z: r.point.z } : null
   }
+  /** A random walkable place at most `radius` away. The query only promises to start inside the circle and may end far outside. */
   around(p: Vec3, radius: number): Vec3 | null {
-    const r = this.query.findRandomPointAroundCircle(p, radius, { halfExtents: EXT })
-    return r.success ? { x: r.randomPoint.x, y: r.randomPoint.y, z: r.randomPoint.z } : null
+    let far: Vec3 | null = null
+    for (let n = 0; n < 5; n++) {
+      const r = this.query.findRandomPointAroundCircle(p, radius, { halfExtents: EXT })
+      if (!r.success) return null
+      far = { x: r.randomPoint.x, y: r.randomPoint.y, z: r.randomPoint.z }
+      if (distXZ(far, p) <= radius) return far
+    }
+    // Small circle on a large surface: a place on the way there
+    const k = (radius * Math.sqrt(Math.random())) / distXZ(far!, p)
+    const c = this.query.findClosestPoint({ x: p.x + (far!.x - p.x) * k, y: p.y, z: p.z + (far!.z - p.z) * k }, { halfExtents: EXT })
+    return c.success && distXZ(c.point, p) <= radius + 0.5 ? { x: c.point.x, y: c.point.y, z: c.point.z } : { x: p.x, y: p.y, z: p.z }
   }
   dispose() { this.query.destroy(); this.mesh.destroy() }
 }

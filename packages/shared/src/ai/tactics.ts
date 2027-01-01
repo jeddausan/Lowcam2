@@ -51,7 +51,7 @@ export class SiteTactics {
     const { nav, phys, map } = this.m, s = map.sites[i]!, at: Vec3[] = [], eye = { x: s.x, y: s.y + 1.1, z: s.z }
     for (const apart of [5, 3, 1.5]) for (let n = 0; n < 40 && at.length < 6; n++) {
       const c = nav?.around(s, 9)
-      if (!c || distXZ(c, s) < 2 || Math.abs(c.y - s.y) > 3 || at.some((a) => distXZ(a, c) < apart)) continue
+      if (!c || distXZ(c, s) < 2 || this.nearest(c) !== i || Math.abs(c.y - s.y) > 3 || at.some((a) => distXZ(a, c) < apart)) continue
       if (phys.los({ x: c.x, y: c.y + 1.2, z: c.z }, eye)) at.push(c)
     }
     if (!at.length) at.push(s)
