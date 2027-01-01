@@ -1,18 +1,21 @@
 import { Btn, MOVE } from '../constants'
 import type { Match, MatchPlayer } from '../simulation/match'
 import { Act, activeWeapon, canSlide, eyePos, type Cmd } from '../simulation/player'
-import { anglesTo, clamp, dist, distXZ, wrapAngle, type Vec3 } from '../utilities/math'
+import { anglesTo, clamp, dirFromAngles, dist, distXZ, wrapAngle, type Vec3 } from '../utilities/math'
+import { lobAngle, type BotGoal } from './tactics'
 
 export const BOT_NAMES = ['Kessler', 'Brandt', 'Ilves', 'Okoro', 'Novak', 'Reyes', 'Sato', 'Lindqvist', 'Marek', 'Dunne', 'Varga', 'Petrov', 'Amari', 'Costa', 'Holt', 'Yilmaz']
 
 const SKILL = [
-  { react: 0.6, err: 4.2, turn: 5, head: 0.04, fov: 0.95, settle: 1.1, comp: 0.3 },
-  { react: 0.38, err: 2.5, turn: 7.5, head: 0.12, fov: 1.1, settle: 1.9, comp: 0.6 },
-  { react: 0.22, err: 1.4, turn: 11, head: 0.28, fov: 1.25, settle: 3, comp: 0.85 },
+  { react: 0.6, err: 4.2, turn: 5, head: 0.04, fov: 0.95, settle: 1.1, comp: 0.3, nade: 0.25 },
+  { react: 0.38, err: 2.5, turn: 7.5, head: 0.12, fov: 1.1, settle: 1.9, comp: 0.6, nade: 0.5 },
+  { react: 0.22, err: 1.4, turn: 11, head: 0.28, fov: 1.25, settle: 3, comp: 0.85, nade: 0.75 },
 ] as const
 
 export type BotState = 'patrol' | 'investigate' | 'engage' | 'cover' | 'search' | 'objective'
 interface Contact { pos: Vec3; t: number; seen: boolean }
+/** How long a bot that holds a post keeps watching the place where somebody was. */
+const WATCH = 5
 
 /** Perception plus state machine. Produces the same commands a human client would send. */
 export class BotBrain {
@@ -43,6 +46,10 @@ export class BotBrain {
   private heard = 0
   private useHold = false
   private seq = 0
+  private goal: BotGoal | null = null
+  /** A throw being lined up, and whether this contact has already been considered for one. */
+  private lob: { yaw: number; pitch: number; until: number } | null = null
+  private lobAsked = true
 
   constructor(skill: number) { this.k = SKILL[clamp(skill, 0, 2) as 0 | 1 | 2] }
   attach(m: Match, p: MatchPlayer) { this.m = m; this.me = p; this.onSpawn() }
@@ -53,6 +60,9 @@ export class BotBrain {
     this.contact = null
     this.path = []
     this.goalAt = 0
+    this.goal = null
+    this.lob = null
+    this.lobAsked = true
     if (this.me) { this.yaw = this.me.ps.yaw; this.pitch = 0 }
   }
   onHurt(by: MatchPlayer) {
@@ -63,17 +73,26 @@ export class BotBrain {
     this.state = this.me.ps.hp < 40 ? 'cover' : 'investigate'
     this.path = []
   }
+  /** A team-mate close by was killed: the others know roughly from where. */
+  onMateDown(by: MatchPlayer, mate: MatchPlayer) {
+    const d = dist(mate.ps, this.me.ps)
+    if (this.target || d > 26 || (this.contact?.seen && this.m.time - this.contact.t < 2)) return
+    const e = 2 + d * 0.15
+    this.note({ x: by.ps.x + (Math.random() - 0.5) * e, y: by.ps.y, z: by.ps.z + (Math.random() - 0.5) * e }, false)
+  }
   private note(pos: Vec3, seen: boolean) { this.contact = { pos: { ...pos }, t: this.m.time, seen } }
 
   private perceive(dt: number) {
     const { m, me } = this, eye = eyePos(me.ps)
     let best: MatchPlayer | null = null, bd = Infinity
+    // A bot with a task does not start duels across the map, unless it is shot at or has the rifle for it
+    const far = !this.goal || activeWeapon(me.ps).range >= 50 || m.time - me.hurtAt < 3 ? 85 : 38
     for (const o of m.players.values()) {
       if (!o.ps.alive || !m.enemies(me, o)) { this.awareness.delete(o.nid); continue }
       const d = dist(o.ps, me.ps)
       const head = { x: o.ps.x, y: o.ps.y + o.ps.h - 0.15, z: o.ps.z }, chest = { x: o.ps.x, y: o.ps.y + o.ps.h * 0.6, z: o.ps.z }
       const off = Math.abs(wrapAngle(anglesTo(eye, chest).yaw - this.yaw))
-      const inView = d < 85 && (off < this.k.fov || d < 2.5) && (m.phys.los(eye, head) || m.phys.los(eye, chest))
+      const inView = d < far && (off < this.k.fov || d < 2.5) && (m.phys.los(eye, head) || m.phys.los(eye, chest))
       let a = this.awareness.get(o.nid) ?? 0
       if (inView) {
         const vis = clamp(1.6 - d / 70, 0.35, 1.6) * (o.ps.stance === 0 ? 1 : 0.7) * (off < 0.45 ? 1 : 0.55) * (Math.hypot(o.ps.vx, o.ps.vz) > 2 ? 1.2 : 1)
@@ -90,6 +109,7 @@ export class BotBrain {
         this.seenFor = 0
         this.aimHead = Math.random() < this.k.head
         this.newError()
+        this.lobAsked = false
         this.callOut(best)
       }
       this.note(best.ps, true)
@@ -137,9 +157,11 @@ export class BotBrain {
     const { m, me } = this, ps = me.ps
     const slot = ps.slots[ps.cur as 0 | 1]
     this.useHold = false
-    const goal = m.rules.botGoal(me)
+    const goal = (this.goal = m.rules.botGoal(me) ?? this.buddy())
     const onGoal = goal && distXZ(goal.pos, ps) < goal.radius && Math.abs(goal.pos.y - ps.y) < 1.8
 
+    // With the charge on the site and somebody to cover, planting comes first
+    if (goal?.use && onGoal && goal.covered && ps.hp > 32 && !(this.target && this.visible && dist(this.contact!.pos, ps) < 12)) { this.state = 'objective'; this.useHold = true; this.path = []; return }
     if (this.target && this.visible) {
       if ((ps.hp < 32 || slot.mag === 0) && this.state !== 'cover' && this.contact && this.findCover(this.contact.pos)) this.state = 'cover'
       else if (this.state !== 'cover' || this.arrived) this.state = 'engage'
@@ -149,12 +171,17 @@ export class BotBrain {
     if (goal?.use && onGoal) { this.state = 'objective'; this.useHold = true; this.path = []; return }
 
     const c = this.contact, age = c ? m.time - c.t : Infinity
+    if (c && !this.lobAsked && age > 0.7) { this.lobAsked = true; if (age < 3 && !goal?.use && Math.random() < this.k.nade) this.lineUp(c.pos) }
+    // On a post the place itself is the advantage: watch, do not run after them
+    if (goal?.hold && onGoal) { this.state = 'objective'; this.path = []; if (age > WATCH) this.contact = null; return }
     // With an objective, bots stay on it: they follow up sightings briefly and leave noises far from it alone.
     const chase = !goal ? 9 : goal.use ? 0.6 : c && distXZ(c.pos, goal.pos) < 14 ? 6 : 1.5
     if (c && age < chase) {
       const next: BotState = c.seen ? 'search' : 'investigate'
       if (this.state !== next || this.arrived) {
-        if (distXZ(c.pos, ps) < 2.5 || !this.go(c.pos)) this.contact = null
+        // The second one comes from another side
+        const side = me.nid % 2 && distXZ(c.pos, ps) > 9 ? m.nav?.around(c.pos, 6) : null
+        if (distXZ(c.pos, ps) < 2.5 || !this.go(side ?? c.pos)) this.contact = null
         else this.state = next
       }
       return
@@ -163,7 +190,7 @@ export class BotBrain {
     if (goal && !onGoal) {
       if (this.state !== 'objective' || this.arrived || m.time > this.goalAt) {
         this.state = 'objective'
-        this.goalAt = m.time + 4
+        this.goalAt = m.time + 2.5
         const spread = goal.radius > 2 ? m.nav?.around(goal.pos, goal.radius * 0.7) : null
         this.go(spread ?? goal.pos)
       }
@@ -176,6 +203,26 @@ export class BotBrain {
       const pts = [...m.map.spawns, ...m.map.sites, ...m.map.pickups]
       this.go(pts[Math.floor(Math.random() * pts.length)]!)
     }
+  }
+
+  /** Without an objective, every second member of a team sticks to another one. People come first. */
+  private buddy(): BotGoal | null {
+    if (!this.m.rules.teams) return null
+    const team = [...this.m.players.values()].filter((p) => p.team === this.me.team).sort((a, b) => Number(!!a.bot) - Number(!!b.bot) || a.nid - b.nid)
+    const i = team.indexOf(this.me), mate = i % 2 ? team[i - 1] : undefined
+    return mate?.ps.alive && mate.connected ? { pos: mate.ps, radius: 8, use: false } : null
+  }
+  /** Prepares a grenade for somebody who went into cover. */
+  private lineUp(at: Vec3) {
+    const { m, me } = this, ps = me.ps, d = distXZ(at, ps), slot = ps.slots[ps.cur as 0 | 1]
+    if (ps.nades < 1 || ps.act !== Act.READY || d < 9 || slot.mag === 0) return
+    for (const o of m.players.values()) if (o !== me && o.ps.alive && !m.enemies(me, o) && dist(o.ps, at) < 9) return
+    const pitch = lobAngle(d * 0.94, at.y - ps.y)
+    if (pitch === null) return
+    const yaw = anglesTo(ps, at).yaw
+    // Nothing in the way of the first metres
+    if (m.phys.blocked(eyePos(ps), dirFromAngles(yaw, pitch + 0.14), 5)) return
+    this.lob = { yaw, pitch, until: m.time + 1.6 }
   }
 
   update(dt: number): Cmd {
@@ -209,7 +256,7 @@ export class BotBrain {
         lookYaw = Math.atan2(-wishX, -wishZ)
         lookPitch = clamp((n.y - ps.y) / Math.max(d, 2), -0.5, 0.5) * 0.7
         const alert = this.state === 'search' || this.state === 'investigate'
-        if (this.state === 'cover' || (!alert && d > 4)) cmd.b |= Btn.SPRINT
+        if (this.state === 'cover' || (!alert && d > 4 && !(this.state === 'objective' && this.goal?.easy))) cmd.b |= Btn.SPRINT
         // Slides the last metres into cover
         if (this.state === 'cover' && this.wp === this.path.length - 1 && d > 2.5 && d < 5 && !(ps.prev & Btn.CROUCH) && canSlide(ps)) cmd.b |= Btn.CROUCH
         if (alert && this.path.length - this.wp <= 1 && d < 7) cmd.b |= Btn.WALK
@@ -218,9 +265,10 @@ export class BotBrain {
     } else if (!fight) {
       // Standing around: keep looking over the area
       this.scan += dt
-      const c = this.contact
-      lookYaw = c ? anglesTo(ps, c.pos).yaw : ps.yaw + Math.sin(this.scan * 0.55 + me.nid) * 0.9 * dt
-      if (this.state === 'patrol' && me.nid % 3 === 0) cmd.b |= Btn.CROUCH
+      const c = this.contact, post = this.state === 'objective' && this.goal?.hold, face = post ? this.goal?.face : undefined
+      lookYaw = c ? anglesTo(ps, c.pos).yaw : face ? anglesTo(ps, face).yaw + Math.sin(this.scan * 0.5 + me.nid) * 0.55 : this.yaw + Math.sin(this.scan * 0.55 + me.nid) * 0.9 * dt
+      if (c && post && distXZ(c.pos, ps) > 7) cmd.b |= Btn.AIM
+      if ((this.state === 'patrol' || post) && me.nid % 3 === 0) cmd.b |= Btn.CROUCH
     }
 
     if (tgt && this.contact) {
@@ -265,6 +313,20 @@ export class BotBrain {
     if (slot.mag === 0 && slot.reserve === 0) cmd.slot = ps.cur === 0 ? 2 : 1
     if (slot.mag === 0 || (!this.visible && slot.mag < w.mag * 0.5)) cmd.b |= Btn.RELOAD
     if (this.useHold) { cmd.b |= Btn.USE | Btn.CROUCH; wishX = wishZ = 0 }
+
+    if (this.lob) {
+      const l = this.lob
+      if (this.visible || this.useHold || m.time > l.until) this.lob = null
+      else {
+        lookYaw = l.yaw - ps.ry
+        lookPitch = l.pitch - ps.rp
+        wishX = wishZ = 0
+        cmd.b &= ~(Btn.SPRINT | Btn.RELOAD | Btn.FIRE | Btn.AIM)
+        cmd.slot = 0
+        if (Math.abs(wrapAngle(this.yaw - lookYaw)) < 0.05 && Math.abs(this.pitch - lookPitch) < 0.05 && ps.act === Act.READY && ps.nades > 0 && ps.sprint < 0.2) cmd.b |= Btn.GRENADE
+        if (ps.nades < 1) this.lob = null
+      }
+    }
 
     // Keep apart from other people
     for (const o of m.players.values()) {

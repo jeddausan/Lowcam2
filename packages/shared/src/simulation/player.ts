@@ -100,7 +100,7 @@ const stepWeapon = (p: PlayerState, c: Cmd, dt: number, sink: StepSink) => {
 
   // Switching interrupts everything except a grenade that is already leaving the hand.
   const want = c.slot === 1 ? 0 : c.slot === 2 ? 1 : -1
-  if (want >= 0 && p.act !== Act.THROW && (p.act === Act.SWITCH ? want !== p.next : want !== p.cur)) {
+  if (want >= 0 && p.slots[0].id !== p.slots[1].id && p.act !== Act.THROW && (p.act === Act.SWITCH ? want !== p.next : want !== p.cur)) {
     p.next = want
     startAct(p, Act.SWITCH, resolveWeapon(p.slots[want as 0 | 1].id, p.slots[want as 0 | 1].attach).switchTime)
     p.magOut = false

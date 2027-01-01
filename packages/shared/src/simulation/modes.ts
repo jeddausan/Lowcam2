@@ -1,9 +1,11 @@
 import type { SpawnDef } from '../maps/types'
 import type { BombState, ModeState, Phase } from '../protocol'
-import { dist, distXZ, type Vec3 } from '../utilities/math'
+import { dist, distXZ } from '../utilities/math'
+import { SiteTactics, type BotGoal } from '../ai/tactics'
+import { resolveWeapon, type WeaponId } from '../weapons'
 import { WPN_BOMB, type Match, type MatchPlayer } from './match'
 
-export interface BotGoal { pos: Vec3; radius: number; use: boolean }
+export type { BotGoal }
 
 /** Scoring, spawning and win conditions of one mode. */
 export abstract class Rules {
@@ -44,6 +46,8 @@ export abstract class Rules {
   /** True if the use key belongs to a timed objective right now. */
   wantsUse(_p: MatchPlayer) { return false }
   botGoal(_p: MatchPlayer): BotGoal | null { return null }
+  /** The only weapon this player may carry, in modes that hand them out. */
+  weaponFor(_p: MatchPlayer): WeaponId | null { return null }
   state(_viewer: MatchPlayer): ModeState { return { phase: this.phase, left: Math.max(0, this.left), score: this.score, round: 0, attackers: -1, bomb: null } }
 }
 
@@ -67,10 +71,35 @@ class TeamDeathmatch extends Rules {
 class FreeForAll extends Rules {
   readonly teams = false
   override readonly respawnDelay = 3
+  protected get goal() { return this.match.settings.scoreLimit }
   protected live() {
     const top = [...this.match.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
     this.score = [top[0]?.kills ?? 0, top[1]?.kills ?? 0]
-    if (this.score[0] >= this.match.settings.scoreLimit || this.left <= 0) this.end(top[0] && (this.score[0] > this.score[1] || top[0].deaths < (top[1]?.deaths ?? 0)) ? top[0].nid : -1)
+    if (this.score[0] >= this.goal || this.left <= 0) this.end(top[0] && (this.score[0] > this.score[1] || top[0].deaths < (top[1]?.deaths ?? 0)) ? top[0].nid : -1)
+  }
+}
+
+/** Weapons in the order they are handed out. The sidearm comes last: the win has to be earned. */
+export const GUN_LADDER: readonly WeaponId[] = ['wasp', 'mr7', 'mauler', 'kd12', 'warden', 'longbow', 'c17']
+/** How far somebody has come. Equals the length of the ladder for the winner. */
+export const gunStep = (kills: number, per: number) => Math.min(GUN_LADDER.length, Math.floor(Math.max(0, kills) / per))
+class GunGame extends FreeForAll {
+  private get per() { return Math.max(1, Math.min(this.match.settings.scoreLimit, 5)) }
+  private readonly step = new Map<number, number>()
+  override weaponFor(p: MatchPlayer) { return GUN_LADDER[Math.min(gunStep(p.kills, this.per), GUN_LADDER.length - 1)]! }
+  override onGone(p: MatchPlayer) { this.step.delete(p.nid) }
+  override onKill(_v: MatchPlayer, by: MatchPlayer | null) {
+    if (!by) return
+    const s = gunStep(by.kills, this.per)
+    if (s === (this.step.get(by.nid) ?? 0)) return
+    this.step.set(by.nid, s)
+    if (by.ps.alive && s < GUN_LADDER.length) this.match.equip(by)
+  }
+  protected override get goal() { return GUN_LADDER.length * this.per }
+  protected override live() {
+    // There is no second weapon to fall back on, so nobody runs dry
+    for (const p of this.match.players.values()) { const s = p.ps.slots[0], w = resolveWeapon(s.id, s.attach); if (s.reserve < w.mag) s.reserve = w.reserve }
+    super.live()
   }
 }
 
@@ -84,6 +113,7 @@ class SearchAndDestroy extends Rules {
   private planter = 0
   private botSite = Math.floor(Math.random() * 2)
   override left = 6
+  private readonly tactics = new SiteTactics(this.match)
 
   private get toWin() { return Math.max(1, Math.min(this.match.settings.scoreLimit, 9)) }
   private alive(team: number) { return [...this.match.players.values()].filter((p) => p.team === team && p.ps.alive) }
@@ -104,7 +134,7 @@ class SearchAndDestroy extends Rules {
     this.bomb = { ...this.bomb, state: 'dropped', carrier: 0, x: p.ps.x, y: p.ps.y, z: p.ps.z }
     this.match.emit({ e: 'bomb', what: 'drop', n: p.nid })
   }
-  override onKill(v: MatchPlayer) { this.drop(v) }
+  override onKill(v: MatchPlayer) { this.drop(v); this.tactics.onDown(v, this.attackers) }
   override onGone(p: MatchPlayer) { this.drop(p) }
   protected override liveSeconds() { return ROUND_TIME }
 
@@ -169,6 +199,7 @@ class SearchAndDestroy extends Rules {
     if (this.round === this.toWin) this.attackers = 1 - this.attackers
     this.botSite = Math.floor(Math.random() * 2)
     this.bomb = { state: 'none', carrier: 0, x: 0, y: 0, z: 0, left: 0, site: -1 }
+    this.tactics.reset()
     this.phase = 'countdown'
     this.match.resetWorld()
     this.setPhase('countdown', 5)
@@ -176,15 +207,8 @@ class SearchAndDestroy extends Rules {
     if (at.length) this.give(at[Math.floor(Math.random() * at.length)]!)
   }
   override botGoal(p: MatchPlayer): BotGoal | null {
-    const b = this.bomb, sites = this.match.map.sites
-    if (p.team === this.attackers) {
-      if (b.state === 'planted') return { pos: b, radius: 9, use: false }
-      if (b.state === 'dropped') return { pos: b, radius: 0.4, use: false }
-      const s = sites[this.botSite]!
-      return { pos: s, radius: b.carrier === p.nid ? 0.8 : 6, use: b.carrier === p.nid }
-    }
-    if (b.state === 'planted') return { pos: b, radius: 0.9, use: true }
-    return { pos: sites[p.nid % 2]!, radius: 9, use: false }
+    if (this.phase === 'roundEnd') return null
+    return p.team === this.attackers ? this.tactics.attack(p, this.bomb, this.botSite) : this.tactics.defend(p, this.bomb, DEFUSE_TIME)
   }
   override state(v: MatchPlayer): ModeState {
     // Defenders are not told where an unplanted charge is.
@@ -193,11 +217,34 @@ class SearchAndDestroy extends Rules {
   }
 }
 
+const PRACTICE_BACK = 6
 class Training extends Rules {
   readonly teams = false
   override readonly respawnDelay = 1
   override left = 0.5
-  protected live() { this.left = 0 }
+  private readonly at = { x: 0, y: 0, z: 0 }
+  /** Time until a planted practice charge is handed back. It never explodes. */
+  private back = 0
+  private atSite(p: MatchPlayer) { return this.match.map.sites.some((s) => distXZ(s, p.ps) < s.r && Math.abs(s.y - p.ps.y) < 1.6) }
+  override wantsUse(p: MatchPlayer) { return this.phase === 'live' && this.back <= 0 && this.atSite(p) }
+  protected live(dt: number) {
+    this.left = 0
+    this.back -= dt
+    for (const p of this.match.players.values()) {
+      if (!p.using || !p.ps.alive || Math.hypot(p.ps.vx, p.ps.vz) >= 0.6 || !this.wantsUse(p)) { p.useProgress = 0; continue }
+      p.useProgress += dt / PLANT_TIME
+      if (p.useProgress < 1) continue
+      p.useProgress = 0
+      this.back = PRACTICE_BACK
+      Object.assign(this.at, { x: p.ps.x, y: p.ps.y, z: p.ps.z })
+      this.match.emit({ e: 'bomb', what: 'plant', n: p.nid })
+    }
+  }
+  /** Everybody here carries a charge of their own. */
+  override state(v: MatchPlayer): ModeState {
+    const planted = this.back > 0
+    return { ...super.state(v), attackers: v.team, bomb: { state: planted ? 'planted' : 'carried', carrier: planted ? 0 : v.nid, ...this.at, left: Math.max(0, planted ? 30 : 0), site: planted ? 0 : -1 } }
+  }
 }
 
-export const createRules = (m: Match): Rules => new { tdm: TeamDeathmatch, ffa: FreeForAll, snd: SearchAndDestroy, training: Training }[m.settings.mode](m)
+export const createRules = (m: Match): Rules => new { tdm: TeamDeathmatch, ffa: FreeForAll, gun: GunGame, snd: SearchAndDestroy, training: Training }[m.settings.mode](m)

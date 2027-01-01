@@ -17,10 +17,12 @@ interface AppState {
   invite: string; reply: string
   outcome: { result: MatchResult; nid: number; reward: Reward | null } | null
   setup: MatchSettings
+  /** The range opens with the guide. */
+  guide: boolean
 }
 export const app = new Store<AppState>({
   screen: 'home', busy: '', error: '', session: null, room: null, run: 0, joinCode: new URLSearchParams(location.search).get('join')?.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) ?? '',
-  rejoin: false, invite: '', reply: '', outcome: null, setup: { ...DEFAULT_SETTINGS, bots: 7 },
+  rejoin: false, invite: '', reply: '', outcome: null, setup: { ...DEFAULT_SETTINGS, bots: 7 }, guide: false,
 })
 if (app.value.joinCode) app.value.screen = 'multiplayer'
 /** A link with a match code: #c=ABC234. */
@@ -70,7 +72,7 @@ export const startLocal = async (s: MatchSettings) => {
     launch(await LocalSession.start(s, p.name, p.loadout, levelOf(p.xp)))
   } catch (e) { console.error(e); fail(e) }
 }
-export const startTraining = () => startLocal({ ...DEFAULT_SETTINGS, mode: 'training', map: 'range', bots: 0, maxPlayers: 2 })
+export const startTraining = (guide = false) => { app.set({ guide }); return startLocal({ ...DEFAULT_SETTINGS, mode: 'training', map: 'range', bots: 0, maxPlayers: 2 }) }
 
 const enter = (room: NetRoom) => {
   room.onStart = () => launch(room)

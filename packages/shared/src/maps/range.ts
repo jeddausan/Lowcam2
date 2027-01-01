@@ -19,6 +19,8 @@ export const range = () => {
   t('moving', 0, -20, 5, 1.6); t('moving', 1, -35, 7, 2.4, 1.5); t('moving', -2, -62, 6, 1.8, 3)
   t('popup', 7, -12, 0, 0, 0); t('popup', 10, -18, 0, 0, 1.4); t('popup', 5.4, -27, 0, 0, 2.6); t('popup', 9.4, -36, 0, 0, 0.7); t('popup', 3, -42, 0, 0, 3.3)
   b.spawns(-1, [[0, 2], [-3, 3], [3, 3], [-6, 3], [6, 3], [-9, 3], [9, 3], [0, 5]], 0, -40)
+  // To practise planting
+  b.site('A', -7.5, 4.6, 1.5)
   b.pickup('ammo', 1.6, 6.8).pickup('ammo', -2, 6.8)
   return b.def
 }

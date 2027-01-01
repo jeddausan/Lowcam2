@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { anglesTo, AWAY_SECONDS, Btn, CmdBatch, COMBAT_MAPS, CreateSchema, DEFAULT_LOADOUT, DEFAULT_SETTINGS, eyePos, Match, MODES, MOVE, PROTOCOL_VERSION, TICK_RATE, type GameEvent, type MatchPlayer } from '@lowcam/shared'
+import { anglesTo, AWAY_SECONDS, Btn, CmdBatch, COMBAT_MAPS, CreateSchema, DEFAULT_LOADOUT, DEFAULT_SETTINGS, eyePos, GRENADE, GUN_LADDER, Match, MOVE, PROTOCOL_VERSION, TICK_RATE, type BombState, type GameEvent, type MatchPlayer } from '@lowcam/shared'
 import { BotBrain } from '../../packages/shared/src/ai/bot'
+import { lobAngle } from '../../packages/shared/src/ai/tactics'
 import { cmd, init, settings } from '../unit/helpers'
 
 beforeAll(init)
@@ -224,6 +225,101 @@ describe('message validation', () => {
     const base = { v: PROTOCOL_VERSION, name: ' <b>Zoë</b> ', loadout: DEFAULT_LOADOUT, level: 1, settings: DEFAULT_SETTINGS }
     expect(CreateSchema.parse(base).name).toBe('bZoëb')
     expect(CreateSchema.safeParse({ ...base, settings: { ...DEFAULT_SETTINGS, maxPlayers: 500 } }).success).toBe(false)
-    expect(CreateSchema.safeParse({ ...base, settings: { ...DEFAULT_SETTINGS, mode: MODES[3] } }).success).toBe(false)
+    expect(CreateSchema.safeParse({ ...base, settings: { ...DEFAULT_SETTINGS, mode: 'training' } }).success).toBe(false)
+  })
+})
+
+describe('what a player is sent', () => {
+  it('an opponent in plain view is in every single snapshot', () => {
+    const { m, a, b } = duel()
+    let missing = 0
+    for (let i = 0; i < 3 * TICK_RATE; i++) {
+      m.tick()
+      if (i % 2 === 0 && !m.snapshot(a.nid).p.some((r) => r[0] === b.nid)) missing++
+      m.endTick()
+    }
+    expect(missing).toBe(0)
+  })
+})
+
+describe('gun game', () => {
+  const gun = (o = {}) => duel({ mode: 'gun', scoreLimit: 2, ...o })
+  it('hands out the next weapon after enough kills, and nothing else', () => {
+    const { m, a, b } = gun()
+    expect(a.ps.slots.map((s) => s.id)).toEqual([GUN_LADDER[0], GUN_LADDER[0]])
+    expect(a.ps.nades).toBe(0)
+    const kill = () => { b.ps.alive = true; b.ps.hp = 100; b.protectedUntil = 0; m.damage(b, a, 200, 'torso', 0, b.ps) }
+    kill()
+    expect(a.ps.slots[0].id).toBe(GUN_LADDER[0])
+    kill()
+    expect(a.ps.slots[0].id).toBe(GUN_LADDER[1])
+    // There is nothing to switch to
+    const act = a.ps.act
+    step(m, 1)
+    m.input(a.nid, [cmd({ seq: 9000, slot: 2 })])
+    step(m, 0.1)
+    expect([act, a.ps.act, a.ps.cur]).toEqual([2, 0, 0])
+    // The weapon is kept over a death
+    m.damage(a, b, 200, 'torso', 0, a.ps)
+    step(m, 4)
+    expect([a.ps.alive, a.ps.slots[0].id]).toEqual([true, GUN_LADDER[1]])
+    for (let i = 0; i < GUN_LADDER.length * 2 - 2; i++) kill()
+    step(m, 0.2)
+    expect(m.result?.winner).toBe(a.nid)
+    m.dispose()
+  })
+  it('never leaves anybody without ammunition', () => {
+    const { m, a } = gun()
+    a.ps.slots[0].mag = 0; a.ps.slots[0].reserve = 0
+    step(m, 0.1)
+    expect(a.ps.slots[0].reserve).toBeGreaterThan(0)
+    m.dispose()
+  })
+  it.each(COMBAT_MAPS)('bots play it to the end on %s', (map) => {
+    const m = new Match(settings({ mode: 'gun', map, bots: 8, scoreLimit: 1, minutes: 10 }))
+    step(m, 590)
+    expect(m.result!.rows.find((r) => r[0] === m.result!.winner)![3]).toBe(GUN_LADDER.length)
+    m.dispose()
+  })
+})
+
+describe('bot teamwork', () => {
+  const snd = (bots = 8) => { const m = new Match(settings({ mode: 'snd', bots, scoreLimit: 4 })); step(m, 6.2); return m }
+  const bots = (m: Match, team: number) => [...m.players.values()].filter((p) => p.team === team)
+  it('defenders guard both sites', () => {
+    const m = snd()
+    const near = bots(m, 1).map((p) => { const g = m.rules.botGoal(p)!, [a, b] = m.map.sites; return Math.hypot(g.pos.x - a!.x, g.pos.z - a!.z) < Math.hypot(g.pos.x - b!.x, g.pos.z - b!.z) })
+    expect(near.filter(Boolean)).toHaveLength(2)
+    m.dispose()
+  })
+  it('one defender defuses while the others keep watch, and the next one takes over', () => {
+    const m = snd(), r = m.rules as unknown as { bomb: BombState }, s = m.map.sites[0]!
+    r.bomb = { state: 'planted', carrier: 0, x: s.x, y: s.y, z: s.z, left: 40, site: 0 }
+    const working = () => bots(m, 1).filter((p) => p.ps.alive && m.rules.botGoal(p)!.use)
+    const [first] = working()
+    expect(working()).toHaveLength(1)
+    first!.ps.alive = false
+    expect(working()).toHaveLength(1)
+    expect(working()[0]).not.toBe(first)
+    // Too late to defuse: nobody stays next to it
+    r.bomb.left = 2
+    for (const p of bots(m, 1)) if (p.ps.alive) { Object.assign(p.ps, { x: s.x + 1, z: s.z }); expect(Math.hypot(m.rules.botGoal(p)!.pos.x - s.x, m.rules.botGoal(p)!.pos.z - s.z)).toBeGreaterThan(16) }
+    m.dispose()
+  })
+  it('bots go with a person who carries the charge', () => {
+    const m = new Match(settings({ mode: 'snd', bots: 3, scoreLimit: 4 }))
+    const me = m.addPlayer({ name: 'Me', team: 0 })
+    step(m, 6.2)
+    const r = m.rules as unknown as { bomb: BombState }
+    r.bomb = { ...r.bomb, state: 'carried', carrier: me.nid }
+    for (const p of bots(m, 0)) if (p.bot) expect(m.rules.botGoal(p)!.pos).toMatchObject({ x: me.ps.x, z: me.ps.z })
+    m.dispose()
+  })
+  it('throws grenades that land where they should', () => {
+    for (const d of [9, 11, 13]) {
+      const a = lobAngle(d, 0)!, up = a + 0.14, vy = GRENADE.speed * Math.sin(up) + 1, t = (vy + Math.sqrt(vy * vy + 2 * 14 * 1.5)) / 14
+      expect(Math.abs(GRENADE.speed * Math.cos(up) * t - d)).toBeLessThan(1.5)
+    }
+    expect(lobAngle(40, 0)).toBeNull()
   })
 })

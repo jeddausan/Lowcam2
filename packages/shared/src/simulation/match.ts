@@ -2,7 +2,7 @@ import { Btn, CMD_DT, CMD_RATE, MAX_HP, RECOVERY, MAX_REWIND, TICK_DT, TICK_RATE
 import { BotBrain, BOT_NAMES } from '../ai/bot'
 import { loadMap, type MapDef } from '../maps'
 import { clamp, dirFromAngles, dist, distXZ, lerp, lerpAngle, type Vec3 } from '../utilities/math'
-import { attachMask, damageAt, DEFAULT_LOADOUT, GRENADE, PRIMARIES, resolveWeapon, sanitizeAttachments, WEAPON_IDS, type HitPart, type Loadout } from '../weapons'
+import { attachMask, damageAt, DEFAULT_LOADOUT, GRENADE, PRIMARIES, resolveWeapon, sanitizeAttachments, WEAPON_IDS, type HitPart, type Loadout, type WeaponId } from '../weapons'
 import { MAT_IDS } from '../world/materials'
 import { Nav } from '../world/nav'
 import { PhysicsWorld } from '../world/physics'
@@ -138,12 +138,18 @@ export class Match {
     if (this.settings.mode === 'training' && p.ps.alive) this.equip(p)
     this.rosterDirty = true
   }
-  private slotsFor(l: Loadout) {
+  private slotsFor(l: Loadout, only: WeaponId | null) {
+    // Twice the same weapon: there is nothing to switch to
+    if (only) { const a = sanitizeAttachments(only, l.attach[only] ?? DEFAULT_LOADOUT.attach[only] ?? ['reddot']); return [makeSlot(only, a), makeSlot(only, a)] as const }
     return [makeSlot(l.primary, sanitizeAttachments(l.primary, l.attach[l.primary])), makeSlot('c17', sanitizeAttachments('c17', l.attach.c17))] as const
   }
-  private freshState(l: Loadout) { const [a, b] = this.slotsFor(l); return makePlayerState(a, b) }
-  private equip(p: MatchPlayer) {
-    const f = this.freshState(p.loadout)
+  private freshState(l: Loadout, only: WeaponId | null = null) {
+    const [a, b] = this.slotsFor(l, only), s = makePlayerState(a, b)
+    if (only) s.nades = 0
+    return s
+  }
+  equip(p: MatchPlayer) {
+    const f = this.freshState(p.loadout, this.rules.weaponFor(p))
     Object.assign(p.ps, { slots: f.slots, cur: 0, next: 0, act: f.act, actT: f.actT, actDur: f.actDur, magOut: false, cd: 0, nades: f.nades })
   }
 
@@ -352,6 +358,7 @@ export class Match {
     v.useProgress = 0
     this.rosterDirty = true
     this.rules.onKill(v, by)
+    if (by && this.rules.teams && this.enemies(by, v)) for (const o of this.players.values()) if (o.bot && o !== v && o.team === v.team && o.ps.alive) o.bot.onMateDown(by, v)
   }
 
   private stepGrenades() {
@@ -431,9 +438,10 @@ export class Match {
           if (p.ps.hp >= MAX_HP) continue
           p.ps.hp = Math.min(MAX_HP, p.ps.hp + 50)
         } else {
-          let need = p.ps.nades < GRENADE.count
+          const nades = this.rules.weaponFor(p) ? 0 : GRENADE.count
+          let need = p.ps.nades < nades
           for (const s of p.ps.slots) { const w = resolveWeapon(s.id, s.attach); if (s.reserve < w.reserve) { s.reserve = w.reserve; need = true } }
-          p.ps.nades = GRENADE.count
+          p.ps.nades = nades
           if (!need) continue
         }
         const back = this.settings.mode === 'training' ? 2 : 25
@@ -462,8 +470,7 @@ export class Match {
       for (const o of this.players.values()) if (o.ps.alive && distXZ(s, o.ps) < 1.1) score -= 80
       if (score > bs) { bs = score; best = s }
     }
-    const loadout = p.loadout
-    Object.assign(p.ps, this.freshState(loadout), { x: best.x, y: best.y, z: best.z, yaw: best.yaw, prev: p.ps.prev, frozen: this.rules.phase !== 'live' })
+    Object.assign(p.ps, this.freshState(p.loadout, this.rules.weaponFor(p)), { x: best.x, y: best.y, z: best.z, yaw: best.yaw, prev: p.ps.prev, frozen: this.rules.phase !== 'live' })
     p.hurtBy.clear()
     p.history = []
     p.protectedUntil = this.time + 1.5
@@ -507,7 +514,8 @@ export class Match {
       if (a.bot) continue
       const views = a.ps.alive || !this.rules.teams ? [a] : all.filter((m) => m.team === a.team && (m.ps.alive || m === a))
       for (const b of all) {
-        if (a === b || (a.relevant.get(b.nid) ?? 0) > this.time) continue
+        // Renewed well before it runs out, or everybody in view would drop out of a snapshot or two each time
+        if (a === b || (a.relevant.get(b.nid) ?? 0) > this.time + 0.25) continue
         if (!this.enemies(a, b) || views.some((v) => this.mightSee(v.ps, b.ps))) a.relevant.set(b.nid, this.time + 0.5)
       }
     }

@@ -5,16 +5,20 @@ import { loadModels } from '../core/assets'
 import { useStore } from '../core/store'
 import { Game } from '../gameplay/Game'
 import { hud } from '../gameplay/hud'
+import { guide, Tutorial } from '../gameplay/tutorial'
 import { Input } from '../input/Input'
-import { isTouch, settings } from '../settings/settings'
+import { isTouch, profile, settings } from '../settings/settings'
 import { app, crash, goFullscreen, leaveMatch, onResult, rematch } from './app'
 import { Button } from './controls'
+import { GuideCard } from './Guide'
 import { HudLayer } from './Hud'
 import { LoadoutEditor } from './Loadout'
 import { Invite } from './Phones'
 import { hosting, People } from './Remove'
 import { SettingsPanel } from './Settings'
 import { TouchControls, TouchEditor, TouchTop } from './Touch'
+
+const guided = () => { if (!profile.value.guided) profile.update((d) => { d.guided = true }) }
 
 export const GameView = () => {
   const session = useStore(app, (a) => a.session), outcome = useStore(app, (a) => a.outcome)
@@ -39,6 +43,7 @@ export const GameView = () => {
       const g = await Game.create(canvas.current!, session, inp, models, { result: onResult, fatal: crash }, (f, what) => { if (!dead) setLoad({ f, what }) })
       if (dead) { g.dispose(); return }
       game.current = g
+      if (app.value.guide && session.settings.mode === 'training') g.tutorial = new Tutorial(guided)
       if (import.meta.env.DEV || location.hash.includes('debug')) Object.assign(window, { lowcam: { game: g, input: inp, session, hud, settings } })
       g.start()
       setInput(inp)
@@ -53,6 +58,8 @@ export const GameView = () => {
     return () => { dead = true; unsub(); document.removeEventListener('visibilitychange', hide); game.current?.dispose(); game.current = null; inp.dispose() }
   }, [session, open])
 
+  const teaching = useStore(guide, (g) => !!g.v)
+  const endGuide = () => { guided(); game.current?.tutorial?.end() }
   const busy = menu !== 'none' || !!outcome
   useEffect(() => {
     if (!input) return
@@ -69,6 +76,7 @@ export const GameView = () => {
       {load ? <div className="loading"><b>{MAP_INFO[session.settings.map].name}</b><span>{MODE_INFO[session.settings.mode].name}</span><i style={{ '--f': `${load.f * 100}%` } as React.CSSProperties} /><small>{load.what}</small></div> : <HudLayer />}
       {!load && input && isTouch && !busy && <TouchControls input={input} />}
       {!load && input && isTouch && !busy && <TouchTop input={input} scores={!training} onMenu={open} />}
+      {!load && !busy && <GuideCard {...(isTouch ? { onSkip: endGuide } : {})} />}
       {!outcome && menu === 'pause' && (
         <div className="overlay pause">
           <h1>{session.kind === 'local' ? 'Paused' : 'Menu'}</h1>
@@ -79,6 +87,7 @@ export const GameView = () => {
           <Button onClick={() => setMenu('settings')}>Settings</Button>
           {phone && <Button onClick={() => setMenu('invite')}>Add players</Button>}
           {room && hosting(room, room.lobby.value.state) && <Button onClick={() => setMenu('people')}>Players</Button>}
+          {training && teaching && <Button onClick={() => { endGuide(); resume() }}>End the guide</Button>}
           {training && <Button onClick={() => { game.current?.resetRange(); resume() }}>Reset range score</Button>}
           <Button kind="danger" onClick={leaveMatch}>{training ? 'Leave the range' : 'Leave match'}</Button>
         </div>

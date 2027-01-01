@@ -9,7 +9,7 @@ export const initialHud = () => ({
   phase: 'countdown' as Phase, left: 0, score: [0, 0] as [number, number], limit: 0, round: 0, attacking: false, bomb: 'none' as 'none' | 'carried' | 'dropped' | 'planted', carrying: false,
   use: 0, prompt: '', respawn: -1, scoped: false, ads: false, slot: 1,
   roster: [] as RosterRow[], feed: [] as FeedRow[], scores: false, mapOpen: false,
-  hit: { n: 0, kill: false, head: false }, killer: null as { name: string; weapon: string; head: boolean; hp: number } | null, spectating: '',
+  hit: { n: 0, kill: false, head: false }, killer: null as { name: string; weapon: string; head: boolean; hp: number } | null, spectating: '', /** Whose view the recording of the kill shows. */ replay: '',
   notice: null as (Notice & { n: number }) | null,
   banner: { n: 0, title: '', sub: '' }, link: 'ok' as 'ok' | 'reconnecting' | 'lost',
   range: { hits: 0, shots: 0, heads: 0, last: 0 },

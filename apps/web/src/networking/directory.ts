@@ -9,7 +9,7 @@ const CHANNEL = 'public'
 export interface OpenMatch { code: string; host: string; mode: ModeId; map: MapId; players: number; bots: number; max: number; playing: boolean }
 export type Listing = { t: 'who' } | { t: 'gone'; code: string } | { t: 'open'; v: number; m: OpenMatch }
 
-const MODES: readonly string[] = ['tdm', 'ffa', 'snd']
+const MODES: readonly string[] = ['tdm', 'ffa', 'gun', 'snd']
 /** Anybody can write to the channel, so every field is checked. */
 export const readListing = (v: unknown): Listing | null => {
   if (typeof v !== 'object' || v === null) return null

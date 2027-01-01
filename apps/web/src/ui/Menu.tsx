@@ -18,6 +18,8 @@ const ITEMS: [string, string, () => void][] = [
   ['Loadout', 'Weapons and costumes', () => go('loadout')],
   ['Settings', '', () => go('settings')],
 ]
+/** Offered first until it was done once, and among the small entries afterwards. */
+const BASICS: (typeof ITEMS)[number] = ['Basics', 'New here? Learn it in a minute', () => void startTraining(true)]
 const SMALL: [string, () => void][] = [['Profile', () => go('profile')], ['Statistics', () => go('stats')], ['Credits', () => go('credits')]]
 
 export const Home = () => {
@@ -28,9 +30,9 @@ export const Home = () => {
       <div className="osd-top"><span className="rec">REC</span><span><Clock /></span></div>
       <h1 className="logo">LOWCAM</h1>
       <nav>
-        {ITEMS.map(([t, d, f]) => <button type="button" key={t} onPointerEnter={() => audio.ui('ui_hover', 0.35)} onClick={() => { audio.unlock(); f() }}><b>{t}</b>{d && <span>{d}</span>}</button>)}
+        {(p.guided ? ITEMS : [BASICS, ...ITEMS]).map(([t, d, f]) => <button type="button" key={t} onPointerEnter={() => audio.ui('ui_hover', 0.35)} onClick={() => { audio.unlock(); f() }}><b>{t}</b>{d && <span>{d}</span>}</button>)}
       </nav>
-      <div className="home-small">{SMALL.map(([t, f]) => <button type="button" key={t} onClick={() => { audio.unlock(); f() }}>{t}</button>)}</div>
+      <div className="home-small">{(p.guided ? [...SMALL, [BASICS[0], BASICS[2]] as (typeof SMALL)[number]] : SMALL).map(([t, f]) => <button type="button" key={t} onClick={() => { audio.unlock(); f() }}>{t}</button>)}</div>
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" className="home-id" onClick={() => go('profile')}><b>{p.name}</b><span>Level {lvl}</span><i style={{ '--f': `${((p.xp - a) / (b - a)) * 100}%` } as React.CSSProperties} /></button>
     </section>

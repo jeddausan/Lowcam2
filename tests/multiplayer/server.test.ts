@@ -84,12 +84,14 @@ describe.concurrent('LAN server', () => {
       const [x, y, z, vx, , vz] = s.me![0] as [number, number, number, number, number, number]
       // Only the last leg of the route is a clear line; before that the opponent may be near but behind a wall
       const e = wp >= route.length - 1 && s.p.find((r) => r[10]! & 1 && Math.hypot(r[1]! - x, r[3]! - z) < 9)
-      if (e) return { ...anglesTo({ x, y: y + 1.58, z }, { x: e[1]!, y: e[2]! + e[6]! * 0.62, z: e[3]! }), mz: 1, b: Math.floor(s.t * 8) % 2 ? Btn.FIRE : 0 }
+      // Doors are not part of the navmesh, so one may be in the way at any point of the walk
+      press = !press && Math.hypot(vx, vz) < 0.2
+      const use = press ? Btn.USE : 0
+      if (e) return { ...anglesTo({ x, y: y + 1.58, z }, { x: e[1]!, y: e[2]! + e[6]! * 0.62, z: e[3]! }), mz: 1, b: use | (Math.floor(s.t * 8) % 2 ? Btn.FIRE : 0) }
       if (wp >= route.length) { route = nav.path({ x, y, z }, b.pos)!; wp = 1 }
       const n = route[wp]!
       if (Math.hypot(n.x - x, n.z - z) < 0.4) wp++
-      press = !press && Math.hypot(vx, vz) < 0.2
-      return { yaw: Math.atan2(x - n.x, z - n.z), mz: 1, b: press ? Btn.USE : 0 }
+      return { yaw: Math.atan2(x - n.x, z - n.z), mz: 1, b: use | Btn.SPRINT }
     }
     await until(() => a.events.some((e) => e.e === 'kill'), 45000, 'a kill')
     const k = a.events.find((e) => e.e === 'kill')!

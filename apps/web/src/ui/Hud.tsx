@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { BUILD_TEAM_NAMES, PLANT_TIME, type RosterRow } from '@lowcam/shared'
+import { BUILD_TEAM_NAMES, GUN_LADDER, gunStep, PLANT_TIME, WEAPONS, type RosterRow } from '@lowcam/shared'
 import { useStore } from '../core/store'
 import { hud, live, markers, type Hud as H } from '../gameplay/hud'
 import { isTouch, settings } from '../settings/settings'
@@ -55,11 +55,12 @@ const Score = () => {
   const mode = useHud((h) => h.mode), s = useHud((h) => h.score), left = useHud((h) => h.left), phase = useHud((h) => h.phase), team = useHud((h) => h.team), teams = useHud((h) => h.teams), round = useHud((h) => h.round), bomb = useHud((h) => h.bomb), att = useHud((h) => h.attacking), limit = useHud((h) => h.limit), range = useHud((h) => h.range)
   if (mode === 'training') return <div className="score range"><span>Hits <b>{range.hits}</b></span><span>Accuracy <b>{range.shots ? Math.min(100, Math.round((range.hits / range.shots) * 100)) : 0}%</b></span><span>Heads <b>{range.heads}</b></span>{range.last > 0 && <span>Last <b>{range.last.toFixed(0)} m</b></span>}</div>
   const [a, b] = teams ? (team === 0 ? s : [s[1], s[0]]) : s
+  const on = mode === 'gun' ? gunStep(a, limit) : 0, next = GUN_LADDER[on + 1]
   const mine = teams ? `t${team}` : 'me', other = teams ? `t${1 - team}` : ''
   return (
     <div className="score">
       <b className={mine}>{a}</b>
-      <div><time className={bomb === 'planted' || (left <= 10 && phase === 'live') ? 'hot' : ''}>{mmss(left)}</time><span>{phase === 'countdown' ? 'Get ready' : mode === 'snd' ? `Round ${round}, ${att ? 'attacking' : 'defending'}` : teams ? `First to ${limit}` : `You and the leader, to ${limit}`}</span></div>
+      <div><time className={bomb === 'planted' || (left <= 10 && phase === 'live') ? 'hot' : ''}>{mmss(left)}</time><span>{phase === 'countdown' ? 'Get ready' : mode === 'snd' ? `Round ${round}, ${att ? 'attacking' : 'defending'}` : mode === 'gun' ? next ? `Weapon ${on + 1} of ${GUN_LADDER.length}, next ${WEAPONS[next].name}` : 'Last weapon' : teams ? `First to ${limit}` : `You and the leader, to ${limit}`}</span></div>
       <b className={other}>{b}</b>
     </div>
   )
@@ -95,7 +96,9 @@ const KillNotice = () => {
 const Banner = () => { const b = useHud((h) => h.banner); return b.n > 0 && b.title ? <div key={b.n} className="banner"><b>{b.title}</b>{b.sub && <span>{b.sub}</span>}</div> : null }
 const Death = () => {
   const alive = useHud((h) => h.alive), k = useHud((h) => h.killer), r = useHud((h) => h.respawn), spec = useHud((h) => h.spectating), me = useHud((h) => h.roster.find((x) => x[0] === h.nid)), done = useHud((h) => h.phase === 'ended' || h.scores), mode = useHud((h) => h.mode)
+  const rep = useHud((h) => h.replay)
   if (alive || done) return null
+  if (rep) return <div className="spec replay"><span>Replay</span><b>{rep}</b><small>{isTouch ? 'Tap fire' : 'Click'} to skip{r > 0 ? `, back in ${r}` : ''}</small></div>
   if (spec) return <div className="spec"><span>Watching</span><b>{spec}</b><small>{isTouch ? 'Tap fire' : 'Click'} for the next team-mate</small></div>
   if (!k) return mode === 'snd' ? <div className="death"><h2>Waiting for the next round</h2></div> : null
   return (

@@ -38,7 +38,7 @@ export const defaults = () => ({
     /** Strength 0-1 of the help on touch screens. */
     assist: 0.5, gyro: 'off' as GyroMode, gyroSens: 1, layout: { ...TOUCH_PRESETS.default } as Record<TouchButton, TouchPos> },
   audio: { master: 0.8, weapons: 1, environment: 0.7, footsteps: 1, ui: 0.7 },
-  hud: { crosshair: touch, hitmarker: true, minimap: true, kills: true },
+  hud: { crosshair: touch, hitmarker: true, minimap: true, kills: true, replay: true },
 })
 export type Settings = ReturnType<typeof defaults>
 
@@ -46,12 +46,14 @@ export interface Profile {
   id: string; name: string; created: number; xp: number; loadout: Loadout
   stats: { matches: number; wins: number; losses: number; kills: number; deaths: number; assists: number; headshots: number; damage: number; accuracySum: number; accuracyN: number; seconds: number; bestKills: number }
   achievements: string[]
+  /** The guide on the range was finished or ended. */
+  guided: boolean
 }
 /** `crypto.randomUUID` does not exist on plain http pages, which is exactly how LAN players open the game. */
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')
 export const newProfile = (): Profile => ({
   id: newId(), name: 'Operator ' + (100 + Math.floor(Math.random() * 900)), created: Date.now(), xp: 0, loadout: structuredClone(DEFAULT_LOADOUT),
-  stats: { matches: 0, wins: 0, losses: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, accuracySum: 0, accuracyN: 0, seconds: 0, bestKills: 0 }, achievements: [],
+  stats: { matches: 0, wins: 0, losses: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, accuracySum: 0, accuracyN: 0, seconds: 0, bestKills: 0 }, achievements: [], guided: false,
 })
 
 /** Observable value that is written to IndexedDB shortly after it changes. */

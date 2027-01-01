@@ -1,9 +1,10 @@
 import { Color, Matrix4, Object3D, Vector3 } from 'three'
 import {
-  Act, activeWeapon, canSlide, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
+  Act, activeWeapon, attachMask, canSlide, aimAngles, clamp, CMD_DT, collisionSolids, currentSpread, dirFromAngles, dist, distXZ, eyePos, GUN_LADDER, gunStep, initPhysics, INTERP_DELAY, lerp, lerpAngle, loadMap, makePlayerState, makeSlot, MAP_INFO, MODE_INFO, PhysicsWorld, resolveWeapon, RF, stepPlayer, surfaceOf, targetPos, targetUp, unpackPlayer, USE_RANGE,
   WEAPON_IDS, WEAPONS, WPN_BOMB, WPN_FALL, WPN_GRENADE, type Cmd, type GameEvent, type MapDef, type MatchResult, type PlayerState, type RemoteRow, type RosterRow, type Snapshot, type StepSink, type Surface, type Vec3, type WeaponConfig,
 } from '@lowcam/shared'
 import { Operator } from '../animation/Operator'
+import type { Ray } from '../animation/Ragdoll'
 import { lookKey, type Look } from '../animation/outfit'
 import { audio, type Sound } from '../audio/AudioEngine'
 import { BodycamRig } from '../camera/BodycamRig'
@@ -16,15 +17,20 @@ import { NetRoom, type Session } from '../networking/session'
 import { MaterialLib, switchedLights, type Probe } from '../rendering/materials'
 import { lensOf } from '../rendering/BodycamPass'
 import { Renderer } from '../rendering/Renderer'
-import { COSTUMES, profile, settings, UNIFORMS } from '../settings/settings'
+import { COSTUMES, profile, settings, UNIFORMS, type Settings } from '../settings/settings'
 import { ViewModel } from '../weapons/ViewModel'
 import { hud, initialHud, live, markers, mapView, type FeedRow, type Marker } from './hud'
 import { KillLog } from './kills'
+import { PLANT_STEP, type Tutorial } from './tutorial'
+import { Eyes, Recorder, REPLAY_DELAY, type Clip } from './replay'
 
 interface Remote { op: Operator; buf: { t: number; r: RemoteRow }[]; step: number; probeAt: number; seen: number; row: RemoteRow | null; name: string; hp: number; look: string; reloading: boolean; sliding: boolean }
 export interface GameHooks { result: (r: MatchResult, nid: number) => void; fatal: (msg: string) => void }
 
 const weaponName = (w: number) => (w === WPN_GRENADE ? 'Grenade' : w === WPN_BOMB ? 'Charge' : w === WPN_FALL ? 'Fall' : (WEAPONS[WEAPON_IDS[w]!]?.name ?? ''))
+/** How hard a body is pushed by what killed it. */
+const fallOf = (ev: { w: number; hs: number }) => (ev.w === WPN_BOMB ? { power: 7, head: false, lift: 4 } : ev.w === WPN_GRENADE ? { power: 4.5, head: false, lift: 2.6 } : ev.w === WPN_FALL ? { power: 0, head: false, lift: 0 }
+  : { power: { mauler: 3.6, longbow: 3.2, warden: 2.4 }[WEAPON_IDS[ev.w] as string] ?? 1.7, head: !!ev.hs, lift: 0 })
 const DELAYED = new Set(['throw', 'boom'])
 
 /** Presents a match: predicts the own player, interpolates everybody else and turns events into pictures and sound. */
@@ -61,6 +67,14 @@ export class Game {
   private deadYaw = 0
   private readonly kills = new KillLog()
   private spec = 0
+  /** Set on the range for players who want to be shown the controls. */
+  tutorial: Tutorial | null = null
+  private readonly tape = new Recorder()
+  /** The kill that is shown again: what to show, how far it is, and the eyes it is seen with. */
+  private clip: (Clip & { at: number; eyes: Eyes }) | null = null
+  /** Who killed this player and when, in the time of the host. Decides whether there is something to show. */
+  private killedBy: { nid: number; t: number } | null = null
+  private ghost: Operator | null = null
   private specHeld = false
   private exposure = 0
   private probeAt = 0
@@ -76,6 +90,8 @@ export class Game {
   private pausedAt = false
   private rangeStats = { hits: 0, shots: 0, heads: 0, last: 0 }
   private readonly free: (() => void)[] = []
+  /** What falling bodies collide with. */
+  private readonly falls: Ray = (o, d, max) => this.phys.ray(o, d, max)
 
   private constructor(private readonly session: Session, private readonly input: Input, readonly r: Renderer, private readonly mats: MaterialLib, readonly phys: PhysicsWorld, readonly world: MapView, private readonly fx: Effects, private readonly vm: ViewModel, private readonly viewProbe: Probe, private readonly models: ModelSet, private readonly hooks: GameHooks) {
     this.map = phys.map
@@ -192,6 +208,9 @@ export class Game {
       r.buf.push({ t: s.t, r: row })
       if (r.buf.length > 24) r.buf.shift()
     }
+    this.tape.add(s.t, s.p, s.me ? this.ownRow(s.me) : null, s.ev)
+    const end = s.ev.find((e) => e.e === 'kill' && e.v === this.session.nid)
+    if (end?.e === 'kill') this.killedBy = end.k && end.k !== end.v && end.w < WPN_BOMB ? { nid: end.k, t: s.t } : null
     this.grenadeBuf.push({ t: s.t, g: s.g })
     if (this.grenadeBuf.length > 12) this.grenadeBuf.shift()
     for (const ev of s.ev) {
@@ -217,13 +236,23 @@ export class Game {
       r.name = this.roster.get(n)?.[1] ?? r.name
       if (!this.roster.has(n)) { r.op.dispose(); this.remotes.delete(n) }
     }
+    this.ladder(rows)
     hud.set({ roster: rows, team: this.team })
   }
+  /** This player in the form others see, for the recording. */
+  private ownRow(d: NonNullable<Snapshot['me']>): RemoteRow {
+    const p = unpackPlayer(d, this.packed), w = p.slots[p.cur as 0 | 1]
+    const f = (p.alive ? RF.ALIVE : 0) | (p.sprint > 0.5 ? RF.SPRINT : 0) | (p.grounded ? RF.GROUND : 0) | (p.light ? RF.LIGHT : 0) | (p.ads > 0.5 ? RF.ADS : 0) | (p.magOut ? RF.MAGOUT : 0) | (p.slide > 0 ? RF.SLIDE : 0)
+    return [this.session.nid, p.x, p.y, p.z, p.yaw, p.pitch + p.rp, p.h, p.lean, p.vx, p.vz, f, WEAPON_IDS.indexOf(w.id), attachMask(w.attach), p.act, Math.min(1, p.actT / p.actDur), -1, this.roster.get(this.session.nid)?.[9] ?? 0]
+  }
+  private readonly packed: PlayerState = makePlayerState(makeSlot('mr7', []), makeSlot('c17', []))
   private reconcile(s: Snapshot, spawned: boolean) {
     const p = this.pred, ox = p.x, oy = p.y, oz = p.z, wasAlive = p.alive
     while (this.pending.length && this.pending[0]!.seq <= s.ack) this.pending.shift()
     unpackPlayer(s.me!, p)
     if (spawned) {
+      this.endReplay()
+      this.killedBy = null
       this.input.yaw = p.yaw
       this.input.pitch = 0
       this.input.resetStance()
@@ -296,6 +325,8 @@ export class Game {
   private banner(title: string, sub = '') { hud.set({ banner: { n: hud.value.banner.n + 1, title, sub } }) }
   private event(ev: GameEvent) {
     const me = this.session.nid
+    // The recording has its own sounds and effects
+    if (this.clip && (ev.e === 'shot' || ev.e === 'boom')) return
     switch (ev.e) {
       case 'shot': this.shot(ev); break
       case 'hit': {
@@ -332,7 +363,7 @@ export class Game {
           audio.play('radio', { bus: 'ui', gain: 0.5 })
         } else {
           const r = this.remotes.get(ev.v)
-          if (r) { r.op.die(ev.dx, ev.dz, r.row?.[4] ?? 0); audio.play('land', { at: r.op.root.position, bus: 'environment', gain: 0.8, delay: 0.55 }) }
+          if (r && !this.clip) { r.op.die(ev.dx, ev.dz, r.row?.[4] ?? 0, this.falls, fallOf(ev)); audio.play('land', { at: r.op.root.position, bus: 'environment', gain: 0.8, delay: 0.55 }) }
         }
         break
       }
@@ -362,18 +393,11 @@ export class Game {
         audio.play('pickup', { at: this.map.pickups[ev.i]!, gain: 0.8 })
         break
       }
-      case 'boom': {
-        this.fx.explosion(ev, !!ev.big)
-        const d = dist(ev, this.rig.position)
-        audio.play('boom', { at: { x: ev.x, y: ev.y + 0.3, z: ev.z }, bus: 'weapons', gain: 1.2, ref: 7 })
-        if (d > 30) audio.play('boom_far', { at: ev, bus: 'weapons', gain: 0.7, ref: 25 })
-        this.rig.shake(clamp(1.1 - d / (ev.big ? 40 : 18), 0, 1))
-        break
-      }
+      case 'boom': this.boom(ev); break
       case 'throw': break
       case 'bomb': {
         if (ev.what === 'take' && ev.n === me) this.banner('You have the charge', 'Plant it at site A or B')
-        if (ev.what === 'plant') { this.banner('Charge planted', hud.value.attacking ? 'Protect it' : 'Find it and defuse it'); audio.ui('radio', 0.7) }
+        if (ev.what === 'plant') { if (hud.value.mode !== 'training') this.banner('Charge planted', hud.value.attacking ? 'Protect it' : 'Find it and defuse it'); audio.ui('radio', 0.7) }
         if (ev.what === 'defuse') audio.ui('radio', 0.7)
         if (ev.what === 'plant' && this.last?.m.bomb) audio.play('plant', { at: this.last.m.bomb, gain: 0.9 })
         break
@@ -393,17 +417,18 @@ export class Game {
       case 'target': if (ev.i >= 0) { this.rangeStats.last = ev.d; audio.play('hit_metal0', { at: this.map.targets[ev.i], gain: 0.7, rate: 1.4 }) } break
     }
   }
-  private shot(ev: Extract<GameEvent, { e: 'shot' }>) {
-    const mine = ev.n === this.session.nid, o = new Vector3(...ev.o)
+  /** `viewer` is the one whose eyes the picture shows. */
+  private shot(ev: Extract<GameEvent, { e: 'shot' }>, viewer = this.session.nid) {
+    const mine = ev.n === viewer, o = new Vector3(...ev.o)
     const from = new Vector3()
     if (mine) from.copy(this.vm.muzzleWorld)
     else {
-      if (!ev.sup && (!hud.value.teams || this.roster.get(ev.n)?.[2] !== this.team)) mapView.blips.set(ev.n, { x: o.x, z: o.z, t: this.now })
-      const r = this.remotes.get(ev.n), id = WEAPON_IDS[ev.w]!
-      if (r && r.op.root.visible) {
-        from.copy(r.op.muzzle)
-        r.op.fire()
-        if (!ev.sup) { this.fx.flash(from, r.op.aimDir, id === 'c17' ? 0.8 : 1.2); this.fx.light(from, 8) }
+      if (!ev.sup && !this.clip && (!hud.value.teams || this.roster.get(ev.n)?.[2] !== this.team)) mapView.blips.set(ev.n, { x: o.x, z: o.z, t: this.now })
+      const op = ev.n === this.session.nid ? this.ghost : this.remotes.get(ev.n)?.op, id = WEAPON_IDS[ev.w]!
+      if (op?.root.visible) {
+        from.copy(op.muzzle)
+        op.fire()
+        if (!ev.sup) { this.fx.flash(from, op.aimDir, id === 'c17' ? 0.8 : 1.2); this.fx.light(from, 8) }
       } else from.copy(o)
       const d = o.distanceTo(this.rig.position)
       audio.play(ev.sup ? 'shot_sup' : (`shot_${id}` as Sound), { at: o, bus: 'weapons', gain: ev.sup ? 0.7 : 1.1, ref: ev.sup ? 2.5 : 8, vary: 0.03 })
@@ -426,6 +451,13 @@ export class Game {
         if (along > 3 && along < l + 1.5) { const near = _w.copy(o).addScaledVector(dir, along); if (near.distanceTo(e) < 1.8) { audio.play('whiz', { at: near, bus: 'weapons', gain: 0.8, vary: 0.2 }); this.rig.shake(0.1) } }
       }
     })
+  }
+  private boom(ev: Extract<GameEvent, { e: 'boom' }>) {
+    this.fx.explosion(ev, !!ev.big)
+    const d = dist(ev, this.rig.position)
+    audio.play('boom', { at: { x: ev.x, y: ev.y + 0.3, z: ev.z }, bus: 'weapons', gain: 1.2, ref: 7 })
+    if (d > 30) audio.play('boom_far', { at: ev, bus: 'weapons', gain: 0.7, ref: 25 })
+    this.rig.shake(clamp(1.1 - d / (ev.big ? 40 : 18), 0, 1))
   }
   /** The last recording used. The next one always differs. */
   private foot = 0
@@ -465,11 +497,12 @@ export class Game {
     this.input.slotNow = v.act === Act.SWITCH ? v.next + 1 : v.cur + 1
     this.input.zoom = lerp(1, w.adsFov, v.ads)
     const scoped = v.alive && v.ads > 0.86 && slot.attach.includes('scope4')
-    this.rig.update(this.r.camera, v, aim, w, s, dt, this.now, this.r.pass.blur)
+    if (!this.clip) this.rig.update(this.r.camera, v, aim, w, s, dt, this.now, this.r.pass.blur)
     while (this.late.length && (this.late[0]!.t <= this.renderTime || this.late.length > 200)) this.event(this.late.shift()!.ev)
-    this.updateRemotes(dt)
+    if (this.clip) this.playReplay(dt, s)
+    else this.updateRemotes(dt)
     this.help(dt, v, aim)
-    if (!v.alive) this.deathCam(dt)
+    if (!v.alive && !this.clip) { this.deathCam(dt); this.maybeReplay() }
 
     // Own footsteps, locked to the camera's step
     const ph = Math.floor((v.bob * (v.sprint > 0.5 ? 2 : v.stance === 2 ? 3 : 2.35)) / Math.PI)
@@ -493,7 +526,7 @@ export class Game {
       this.vm.setWeapon(slot.id, slot.attach, row?.[9] ?? 0)
       this.vm.update(v, w, this.rig, aim, dt, this.now, scoped, wall?.t ?? 9, s.bodycam.sway)
     }
-    this.vm.hide(!v.alive || scoped)
+    if (!this.clip) this.vm.hide(!v.alive || scoped)
     this.torches(v, dir)
     this.updateObjects(dt)
     this.fx.update(dt, cam.position, this.r.pass.target.height)
@@ -504,15 +537,16 @@ export class Game {
     const low = v.alive && v.hp < 35 ? 1 - v.hp / 35 : 0
     const pulse = low ? 0.25 * low + 0.12 * low * Math.sin(this.now * 7) : 0
     this.r.pass.hurt = Math.max(pulse, this.r.pass.hurt - dt * 1.1)
-    this.r.pass.dead += ((v.alive || this.spec ? 0 : 1) - this.r.pass.dead) * Math.min(1, dt * 3)
+    this.r.pass.dead += ((v.alive || this.spec || this.clip ? 0 : 1) - this.r.pass.dead) * Math.min(1, dt * 3)
     if (low && Math.floor(this.now * 1.2) !== Math.floor((this.now - dt) * 1.2)) audio.play('heart', { bus: 'environment', gain: 0.5 + low * 0.4 })
     if (v.stamina < 0.25 && Math.floor(this.now / 2.2) !== Math.floor((this.now - dt) / 2.2)) audio.play('breath', { bus: 'footsteps', gain: 0.5 })
     this.r.govern(real)
     this.r.render(this.now, this.showGun, this.sunlit)
-    this.updateHud(real, v, w, scoped, eye, dir)
+    this.tutorial?.update(dt, { p: this.pred, yaw: this.input.yaw, pitch: this.input.pitch, hits: this.rangeStats.hits, use: this.last?.use ?? 0, planted: this.last?.m.bomb?.state === 'planted' })
+    this.updateHud(real, v, w, scoped || this.clipScoped, eye, dir)
     this.perf(real)
   }
-  private get showGun() { return this.view.alive }
+  private get showGun() { return this.view.alive || !!this.clip }
 
   private perf(real: number) {
     this.fpsN++; this.fpsT += real
@@ -520,6 +554,15 @@ export class Game {
     const i = this.r.gl.info.render, l = this.session.link(), t = this.r.pass.target
     hud.set({ perf: { fps: Math.round(this.fpsN / this.fpsT), ms: Math.round((this.fpsT / this.fpsN) * 10000) / 10, ping: l.ping, late: Math.round(l.late * 100), res: `${t.width}×${t.height}`, calls: i.calls, tris: i.triangles }, link: l.state })
     this.fpsN = 0; this.fpsT = 0
+  }
+
+  private rung = 0
+  /** Gun Game: tells about the weapon that was just handed over. */
+  private ladder(rows: RosterRow[]) {
+    if (hud.value.mode !== 'gun') return
+    const now = gunStep(rows.find((r) => r[0] === this.session.nid)?.[4] ?? 0, hud.value.limit)
+    if (now > this.rung && now < GUN_LADDER.length) { this.banner(WEAPONS[GUN_LADDER[now]!].name, now === GUN_LADDER.length - 1 ? 'The last one' : `Weapon ${now + 1} of ${GUN_LADDER.length}`); audio.play('switch', { bus: 'weapons', gain: 0.6 }) }
+    this.rung = now
   }
 
   private readonly lum = (c: Color) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11
@@ -570,7 +613,7 @@ export class Game {
       r.row = row
       if (!row) continue
       const alive = !!(row[10]! & RF.ALIVE)
-      if (!alive && !r.op.dead) r.op.die(Math.sin(row[4]!), Math.cos(row[4]!), row[4]!)
+      if (!alive && !r.op.dead) r.op.die(Math.sin(row[4]!), Math.cos(row[4]!), row[4]!, this.falls)
       if (alive && r.op.dead) r.op.revive()
       if (row[15]! >= 0) r.hp = row[15]!
       const far = Math.hypot(row[1]! - eye.x, row[3]! - eye.z)
@@ -612,6 +655,71 @@ export class Game {
     const d = this.assist.update(found, k, t.looking || t.held.size > 0 || t.mx !== 0 || t.mz !== 0, dt)
     this.input.drag = this.assist.drag
     if (d.yaw || d.pitch) this.input.turn(d.yaw, d.pitch)
+  }
+
+  /** After the own fall: shows the kill again the way the other one saw it. */
+  private maybeReplay() {
+    // By the clock of the host, because the respawn does not wait for a device that draws slowly
+    const k = this.killedBy, t = k ? (this.last?.t ?? 0) - k.t : 0
+    if (!k || t < REPLAY_DELAY || !settings.value.hud.replay || this.finished || this.last?.m.phase === 'ended') return
+    this.killedBy = null
+    const resp = this.last?.resp ?? -1, c = this.tape.cut(k.nid, k.t, resp < 0 ? 4 : resp - 0.1)
+    if (!c) return
+    this.clip = { ...c, at: c.from, eyes: new Eyes() }
+    this.ghost ??= new Operator(this.models, this.mats, this.lookOf(this.session.nid))
+    this.ghost.setLook(this.lookOf(this.session.nid))
+    this.r.scene.add(this.ghost.root)
+    for (const r of this.remotes.values()) { r.op.root.visible = false; if (r.op.dead) r.op.revive() }
+    this.rig.cutTo(this.tape.at(c.from).get(k.nid)!)
+    this.input.release()
+    this.skipHeld = true
+    hud.set({ replay: this.name(k.nid) })
+  }
+  private skipHeld = true
+  private clipScoped = false
+  private endReplay() {
+    if (!this.clip) return
+    this.clip = null
+    this.clipScoped = false
+    this.ghost?.root.removeFromParent()
+    if (this.ghost?.dead) this.ghost.revive()
+    for (const r of this.remotes.values()) if (r.op.dead) r.op.revive()
+    this.vm.hide(true)
+    hud.set({ replay: '' })
+  }
+  private playReplay(dt: number, s: Settings) {
+    const c = this.clip!, from = c.at, press = !!(this.input.sample().b & 1), me = this.session.nid
+    if (press && !this.skipHeld) { this.endReplay(); return }
+    this.skipHeld = press
+    c.at += dt
+    if (c.at >= c.to) { this.endReplay(); return }
+    const rows = this.tape.at(c.at), eyes = rows.get(c.killer)
+    if (!eyes) { this.endReplay(); return }
+    const p = c.eyes.follow(eyes, dt), w = activeWeapon(p), aim = { yaw: p.yaw, pitch: p.pitch }, scoped = p.ads > 0.86 && p.slots[0].attach.includes('scope4')
+    this.rig.update(this.r.camera, p, aim, w, s, dt, this.now, this.r.pass.blur)
+    const body = (n: number) => (n === me ? this.ghost : this.remotes.get(n)?.op)
+    for (const [n, r] of this.remotes) if (!rows.has(n)) r.op.root.visible = false
+    for (const [n, r] of rows) {
+      const op = body(n)
+      if (!op) continue
+      op.root.visible = n !== c.killer
+      const alive = !!(r[10]! & RF.ALIVE)
+      if (alive && op.dead) op.revive()
+      op.update({ x: r[1]!, y: r[2]!, z: r[3]!, yaw: r[4]!, pitch: r[5]!, h: r[6]!, lean: r[7]!, vx: r[8]!, vz: r[9]!, flags: r[10]!, weapon: r[11]!, attach: r[12]!, act: r[13]!, actT: r[14]!, skin: r[16]! }, dt)
+      if (n !== c.killer) { this.world.baker.probe({ x: r[1]!, y: r[2]! + 1, z: r[3]! }, _c, switchedLights.value); op.probe.value.lerp(_c, 0.3) }
+    }
+    const dir = dirFromAngles(aim.yaw, aim.pitch), wall = this.phys.ray(eyePos(p), dir, 1)
+    this.vm.setWeapon(p.slots[0].id, p.slots[0].attach, eyes[16]!)
+    this.vm.update(p, w, this.rig, aim, dt, this.now, scoped, wall?.t ?? 9, s.bodycam.sway)
+    this.vm.hide(scoped)
+    for (const ev of this.tape.between(from, c.at)) {
+      if (ev.e === 'shot') {
+        if (ev.n === c.killer) { this.vm.fire(w, !!ev.sup); this.rig.shake(0.12) }
+        this.shot(ev, c.killer)
+      } else if (ev.e === 'boom') this.boom(ev)
+      else if (ev.e === 'kill') body(ev.v)?.die(ev.dx, ev.dz, rows.get(ev.v)?.[4] ?? 0, this.falls, fallOf(ev))
+    }
+    this.clipScoped = scoped
   }
 
   private deathCam(dt: number) {
@@ -713,13 +821,13 @@ export class Game {
     if (!s) return
     const mode = hud.value.mode, sc = s.m.score
     let score = sc
-    if (mode === 'ffa') { const mine = this.roster.get(this.session.nid)?.[4] ?? 0; score = [mine, Math.max(0, ...[...this.roster.values()].filter((r) => r[0] !== this.session.nid).map((r) => r[4]))] }
+    if (mode === 'ffa' || mode === 'gun') { const mine = this.roster.get(this.session.nid)?.[4] ?? 0; score = [mine, Math.max(0, ...[...this.roster.values()].filter((r) => r[0] !== this.session.nid).map((r) => r[4]))] }
     const same = (a: readonly number[], b: readonly number[]) => a[0] === b[0] && a[1] === b[1]
     const ps = this.rangeStats, pr = hud.value.range
     hud.set({
       hp: Math.ceil(v.hp), alive: v.alive, stamina: Math.round(v.stamina * 50) / 50, stance: v.stance, slide: v.slide > 0 ? 2 : canSlide(v) ? 1 : 0, weapon: w.name, mag: slot.mag, reserve: slot.reserve, cap: resolveWeapon(slot.id, slot.attach).mag, nades: v.nades, light: v.light, hasLight: slot.attach.includes('flashlight'),
       reloading: v.act === Act.RELOAD ? Math.round(clamp(v.actT / v.actDur, 0.01, 1) * 40) / 40 : 0, shells: w.shellReload, slot: v.cur + 1,
-      phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
+      phase: s.m.phase, left: Math.max(0, Math.ceil(s.m.bomb?.state === 'planted' ? s.m.bomb.left : s.m.left)), ...(same(score, hud.value.score) ? {} : { score }), round: s.m.round, attacking: s.m.attackers === this.team, bomb: s.m.bomb?.state ?? 'none', carrying: mode === 'snd' && s.m.bomb?.carrier === this.session.nid && s.m.bomb.state === 'carried',
       use: s.use, prompt: this.prompt(eye), respawn: s.resp < 0 ? -1 : Math.ceil(s.resp), scoped, ads: v.ads > 0.5, scores: this.input.scores || this.input.scoresOpen, mapOpen: this.input.mapOpen,
       ...(ps.hits !== pr.hits || ps.shots !== pr.shots || ps.last !== pr.last ? { range: { ...ps } } : {}),
     })
@@ -761,8 +869,9 @@ export class Game {
       if (!row || row[15]! < 0 || !(row[10]! & RF.ALIVE)) continue
       const h = { x: row[1]!, y: row[2]! + row[6]! + 0.22, z: row[3]! }, d = dist(eye, h)
       const facing = ((h.x - eye.x) * dir.x + (h.y - eye.y) * dir.y + (h.z - eye.z) * dir.z) / d
-      put('p' + id, r.name, 'mate', h.x, h.y, h.z, d < 45 && facing > 0.8 && !hud.value.spectating)
+      put('p' + id, r.name, 'mate', h.x, h.y, h.z, d < 45 && facing > 0.8 && !hud.value.spectating && !this.clip)
     }
+    if (this.tutorial?.step === PLANT_STEP) for (const s of this.map.sites) put('s' + s.name, s.name, 'site', s.x, s.y + 1.7, s.z, this.last?.m.bomb?.state !== 'planted')
     if (hud.value.mode === 'snd') {
       const planted = this.last?.m.bomb?.state === 'planted'
       for (const s of this.map.sites) put('s' + s.name, s.name, 'site', s.x, s.y + 1.7, s.z, !planted)
@@ -773,6 +882,8 @@ export class Game {
 
   dispose() {
     this.stop = true
+    this.tutorial?.end()
+    this.ghost?.dispose()
     cancelAnimationFrame(this.raf)
     this.r.gl.domElement.removeEventListener('webglcontextlost', this.onLost)
     this.session.onSnapshot = null

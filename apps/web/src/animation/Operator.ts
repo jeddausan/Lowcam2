@@ -6,6 +6,7 @@ import type { MaterialLib, Probe } from '../rendering/materials'
 import { COSTUMES } from '../settings/settings'
 import { WeaponModel } from '../weapons/ViewModel'
 import { lookKey, outfit, type Look } from './outfit'
+import { Dropped, Ragdoll, type Push, type Ray } from './Ragdoll'
 
 export interface OperatorState { x: number; y: number; z: number; yaw: number; pitch: number; h: number; lean: number; vx: number; vz: number; flags: number; weapon: number; attach: number; act: number; actT: number; skin: number }
 
@@ -86,9 +87,11 @@ export class Operator {
       // Wide enough for every pose, lying down included, so that nobody disappears at the edge of the picture
       m.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 2.4)
       m.bind(this.skeleton, new Matrix4())
+      m.frustumCulled = !this.limp
       this.body.add(m)
       return m
     })
+    this.skins = meshes
     this.free = () => { for (const m of meshes) { m.removeFromParent(); (m.material as { dispose(): void }).dispose() } }
   }
   /** Goes up by one with every foot that comes down. */
@@ -104,10 +107,26 @@ export class Operator {
   }
   fire() { this.kick = 1 }
   hit() { this.flinch = 1 }
-  die(dx: number, dz: number, yaw: number) {
+  private limp: Ragdoll | null = null
+  private drop: Dropped | null = null
+  private readonly pose = new Map<Bone, Quaternion>()
+  private skins: SkinnedMesh[] = []
+  /** With `ray` the body falls by physics, otherwise it plays one of two recorded falls. */
+  die(dx: number, dz: number, yaw: number, ray?: Ray, how: { power: number; head: boolean; lift: number } = { power: 2, head: false, lift: 0 }) {
     if (this.dead) return
     this.dead = true
     this.deadFor = 0
+    if (ray) {
+      this.root.updateMatrixWorld(true)
+      this.pose.clear()
+      for (const b of Object.values(this.bone)) this.pose.set(b, b.quaternion.clone())
+      const v = v1.copy(this.vel).clampLength(0, 6), push: Push = { dx, dz, ...how, vx: v.x, vy: 0, vz: v.z }
+      this.limp = new Ragdoll(this.bone, ray, push)
+      this.drop = new Dropped(this.hold, ray, push)
+      // It may end up far from where it stood, for example down a staircase
+      for (const m of this.skins) m.frustumCulled = false
+      return
+    }
     // Falls away from the shot
     const front = -Math.sin(yaw) * dx - Math.cos(yaw) * dz
     this.deathClip = front > 0.1 ? 'death_front' : 'death_back'
@@ -115,13 +134,27 @@ export class Operator {
     const a = this.act.get(this.deathClip)!
     a.reset().play()
   }
-  revive() { this.dead = false; this.hold.visible = true; for (const c of ['death_back', 'death_front']) this.act.get(c)!.setEffectiveWeight(0) }
+  revive() {
+    if (this.limp) {
+      this.limp.release()
+      this.pose.forEach((q, b) => b.quaternion.copy(q))
+      this.limp = this.drop = null
+      for (const m of this.skins) m.frustumCulled = true
+    }
+    this.dead = false; this.hold.visible = true; for (const c of ['death_back', 'death_front']) this.act.get(c)!.setEffectiveWeight(0)
+  }
   private deathClip = 'death_back'
   private fallYaw = 0
 
   update(s: OperatorState, dt: number) {
     this.setWeapon(WEAPON_IDS[s.weapon] ?? 'mr7', ATTACH_IDS.filter((_, i) => s.attach & (1 << i)), s.skin)
     const w = this.weapon!, cfg = WEAPONS[w.id]
+    if (this.limp) {
+      this.deadFor += dt
+      if (!this.limp.done) { this.limp.step(dt); this.limp.apply() }
+      this.drop!.step(Math.min(dt, 0.05), this.root.position)
+      return
+    }
     this.root.position.set(s.x, s.y, s.z)
     const speed = Math.hypot(s.vx, s.vz), slide = !!(s.flags & RF.SLIDE), prone = s.h < 0.95, crouch = !prone && s.h < 1.5, grounded = !!(s.flags & RF.GROUND)
     if (!grounded) this.air += dt
