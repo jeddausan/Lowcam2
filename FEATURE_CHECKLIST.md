@@ -3,7 +3,9 @@
 `[x]` works and was checked, `[~]` partly, `[ ]` not done. "Dropped" follows from the decision to play on the same Wi-Fi only.
 
 ## Player
-- [x] Walk, run, sprint, crouch, prone, jump, lean, stamina, acceleration, air control
+- [x] Walk, run, sprint, crouch, prone, jump, lean, slide, stamina, acceleration, air control
+- [x] Soldiers: slide, fall, hard landing, steps when turning on the spot, leaning into starts, stops and curves
+- [x] Own weapon trails behind every change of speed and tips when sliding, jumping, landing and crouching
 - [x] Bodycam: lens, sway, inertia, roll, shake, blur, colour fringe, grain, compression, exposure, vignette, each adjustable
 - [x] Keyboard, mouse, rebinding; touch with movable buttons
 - [~] Gamepad: written, never tried with a real one

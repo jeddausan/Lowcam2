@@ -82,8 +82,8 @@ export const TouchControls = ({ input }: { input: Input }) => {
   return (
     <div className={`touch${h.scores || h.mapOpen ? ' behind' : ''}${h.alive ? '' : h.spectating ? ' out watch' : ' out'}`} ref={root}>
       <div className="stick" ref={base}><div ref={knob} /></div>
-      {(Object.keys(ICON) as TouchButton[]).filter(show).map((b) => <div key={b} data-b={b} role="button" aria-label={LABEL[b]} className={`tb ${b}${on(b) ? ' on' : ''}${need(b) ? ' need' : ''}`} style={place(b)}><Glyph b={b} /></div>)}
-      {h.stance > 0 && <div data-b="prone" role="button" className="tb prone" style={{ ...place('crouch'), bottom: `${settings.value.touch.layout.crouch.y * 100 + 7.5}vh`, height: '7vh' }}>{h.stance === 2 ? 'Get up' : 'Prone'}</div>}
+      {(Object.keys(ICON) as TouchButton[]).filter(show).map((b) => <div key={b} data-b={b} role="button" aria-label={LABEL[b]} className={`tb ${b}${on(b) ? ' on' : ''}${need(b) ? ' need' : ''}${b === 'crouch' && h.slide === 1 ? ' slide' : ''}`} style={place(b)}><Glyph b={b} /></div>)}
+      {h.stance > 0 && h.slide !== 2 && <div data-b="prone" role="button" className="tb prone" style={{ ...place('crouch'), bottom: `${settings.value.touch.layout.crouch.y * 100 + 7.5}vh`, height: '7vh' }}>{h.stance === 2 ? 'Get up' : 'Prone'}</div>}
     </div>
   )
 }

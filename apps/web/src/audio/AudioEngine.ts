@@ -5,7 +5,7 @@ import type { Settings } from '../settings/settings'
 export type Bus = 'weapons' | 'environment' | 'footsteps' | 'ui'
 const FILES = [
   'shot_mr7', 'shot_kd12', 'shot_wasp', 'shot_mauler', 'shot_warden', 'shot_longbow', 'shot_c17', 'shot_sup', 'shot_far', 'boom', 'boom_far', 'mag_out', 'mag_in', 'rack', 'bolt', 'pump', 'shell', 'dry', 'switch', 'pin', 'light_switch', 'bounce', 'casing',
-  'foot_concrete0', 'foot_concrete1', 'foot_concrete2', 'foot_metal0', 'foot_metal1', 'foot_metal2', 'foot_wood0', 'foot_wood1', 'foot_wood2', 'foot_dirt0', 'foot_dirt1', 'foot_dirt2', 'land', 'cloth',
+  'foot_concrete0', 'foot_concrete1', 'foot_concrete2', 'foot_metal0', 'foot_metal1', 'foot_metal2', 'foot_wood0', 'foot_wood1', 'foot_wood2', 'foot_dirt0', 'foot_dirt1', 'foot_dirt2', 'land', 'slide', 'cloth',
   'hit_concrete0', 'hit_concrete1', 'hit_metal0', 'hit_metal1', 'hit_wood', 'hit_dirt', 'hit_flesh', 'glass', 'whiz', 'door', 'hitmark', 'headmark', 'killmark', 'beep', 'plant', 'radio', 'pickup', 'heart', 'hurt', 'breath', 'ui_hover', 'ui_click',
 ] as const
 export type Sound = (typeof FILES)[number]

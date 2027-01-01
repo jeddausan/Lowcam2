@@ -9,7 +9,9 @@ import { WeaponModel } from '../weapons/ViewModel'
 export interface OperatorState { x: number; y: number; z: number; yaw: number; pitch: number; h: number; lean: number; vx: number; vz: number; flags: number; weapon: number; attach: number; act: number; actT: number; skin: number }
 
 /** Ground speed at which each cycle was animated. */
-const CLIPS: Record<string, number> = { idle: 0, walk: 1.75, run: 3.9, sprint: 5.6, crouch_idle: 0, crouch_walk: 1.7, prone_idle: 0, prone_crawl: 0.8, jump: 0, land: 0, death_back: 0, death_front: 0 }
+const CLIPS: Record<string, number> = { idle: 0, walk: 1.75, run: 3.9, sprint: 5.6, crouch_idle: 0, crouch_walk: 1.7, prone_idle: 0, prone_crawl: 0.8, jump: 0, fall: 0, land: 0, land_hard: 0, step: 0, slide: 0, death_back: 0, death_front: 0 }
+/** Clips that repeat although they do not follow the ground speed. */
+const LOOPS = new Set(['idle', 'crouch_idle', 'prone_idle', 'fall', 'step', 'slide'])
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1)
 
 /** A player as others see him: blended body animation, aim-driven spine, and arms that hold the weapon by inverse kinematics. */
@@ -32,6 +34,12 @@ export class Operator {
   private kick = 0
   private flinch = 0
   private landT = 0
+  private landClip = 'land'
+  /** Direction of the feet while standing. They follow a turning body with steps. */
+  private feet = 0
+  private stepping = false
+  private readonly vel = new Vector3()
+  private readonly lean = new Vector3()
   private wasAir = false
   private air = 0
   private free: () => void = () => {}
@@ -49,7 +57,7 @@ export class Operator {
     this.mixer = new AnimationMixer(this.body)
     for (const c of models.clips) {
       const a = this.mixer.clipAction(c)
-      if (!(CLIPS[c.name]! > 0) && !c.name.endsWith('idle')) { a.setLoop(2200, 1); a.clampWhenFinished = true }
+      if (!(CLIPS[c.name]! > 0) && !LOOPS.has(c.name)) { a.setLoop(2200, 1); a.clampWhenFinished = true }
       a.play().setEffectiveWeight(0)
       this.act.set(c.name, a)
       this.weight.set(c.name, 0)
@@ -91,9 +99,9 @@ export class Operator {
     this.setWeapon(WEAPON_IDS[s.weapon] ?? 'mr7', ATTACH_IDS.filter((_, i) => s.attach & (1 << i)), s.skin)
     const w = this.weapon!, cfg = WEAPONS[w.id]
     this.root.position.set(s.x, s.y, s.z)
-    const speed = Math.hypot(s.vx, s.vz), prone = s.h < 0.95, crouch = !prone && s.h < 1.5, grounded = !!(s.flags & RF.GROUND)
+    const speed = Math.hypot(s.vx, s.vz), slide = !!(s.flags & RF.SLIDE), prone = s.h < 0.95, crouch = !prone && s.h < 1.5, grounded = !!(s.flags & RF.GROUND)
     if (!grounded) this.air += dt
-    else { if (this.air > 0.25) { this.landT = 0.3; this.act.get('land')!.reset().play() } this.air = 0 }
+    else { if (this.air > 0.25) { const hard = this.air > 0.62; this.landClip = hard ? 'land_hard' : 'land'; this.landT = hard ? 0.55 : 0.3; this.act.get(this.landClip)!.reset().play() } this.air = 0 }
     this.landT -= dt
     const air = this.air > 0.12
     if (air && !this.wasAir) this.act.get('jump')!.reset().play()
@@ -101,20 +109,33 @@ export class Operator {
 
     // Choose target weights
     const want: Record<string, number> = {}
-    if (this.dead) { this.deadFor += dt; want[this.deathClip] = 1 } else if (air && !prone) want.jump = 1
+    if (this.dead) { this.deadFor += dt; want[this.deathClip] = 1 } else if (slide) want.slide = 1
+    else if (air && !prone) want[this.air > 0.42 ? 'fall' : 'jump'] = 1
     else if (prone) want[speed > 0.15 ? 'prone_crawl' : 'prone_idle'] = 1
     else if (crouch) want[speed > 0.3 ? 'crouch_walk' : 'crouch_idle'] = 1
-    else if (this.landT > 0 && speed < 2) want.land = 1
-    else if (speed < 0.25) want.idle = 1
+    else if (this.landT > 0 && speed < 2) want[this.landClip] = 1
+    else if (speed < 0.25) want[this.stepping ? 'step' : 'idle'] = 1
     else if (speed < 3.3) want.walk = 1
     else if (speed < 5.1) want.run = 1
     else want.sprint = 1
-    const rate = Math.min(1, dt * (this.dead ? 14 : 9))
+    const rate = Math.min(1, dt * (this.dead || slide ? 14 : 9))
     // Legs run along the movement direction; walking backwards plays the cycle in reverse
     const f = -Math.sin(s.yaw) * s.vx - Math.cos(s.yaw) * s.vz, r = Math.cos(s.yaw) * s.vx - Math.sin(s.yaw) * s.vz
     const backwards = f < -0.2
     const legs = speed > 0.3 && !prone && !this.dead ? Math.max(-1, Math.min(1, Math.atan2(-r, Math.abs(f) + 0.001))) * (backwards ? -1 : 1) : 0
-    this.lower += wrapAngle(legs - this.lower) * Math.min(1, dt * 8)
+    if (speed <= 0.3 && !prone && !air && !this.dead) {
+      // Standing: the feet stay where they are until the body has turned too far, then step after it
+      let off = wrapAngle(this.feet - s.yaw)
+      if (Math.abs(off) > 0.8) this.stepping = true
+      if (this.stepping) { off -= Math.sign(off) * Math.min(Math.abs(off), dt * 3.6); if (Math.abs(off) < 0.06) this.stepping = false }
+      this.lower = Math.max(-1.1, Math.min(1.1, off))
+    } else { this.stepping = false; this.lower += wrapAngle(legs - this.lower) * Math.min(1, dt * 8) }
+    this.feet = s.yaw + this.lower
+    // The body leans into starts, stops and curves. Small, because hits are judged by the upright shape
+    const k = Math.min(1, dt * 7), free = !prone && !air && !slide && !this.dead
+    const push = v1.set(s.vx, 0, s.vz).sub(this.vel).multiplyScalar(1 / Math.max(dt, 1e-3)).clampLength(0, 14)
+    this.vel.set(s.vx, 0, s.vz)
+    this.lean.lerp(free ? push.multiplyScalar(0.011) : push.set(0, 0, 0), k).clampLength(0, 0.085)
     for (const [n, a] of this.act) {
       const v = this.weight.get(n)!, nv = v + ((want[n] ?? 0) - v) * rate
       this.weight.set(n, nv)
@@ -123,7 +144,9 @@ export class Operator {
     }
     this.mixer.update(dt)
     // Falling bodies twist until they lie along the shot
-    this.body.rotation.y = this.dead ? lerpAngle(s.yaw, this.fallYaw, Math.min(1, this.deadFor / 0.4)) : s.yaw + this.lower
+    this.body.rotation.set(0, this.dead ? lerpAngle(s.yaw, this.fallYaw, Math.min(1, this.deadFor / 0.4)) : s.yaw + this.lower, 0)
+    const tip = this.lean.length()
+    if (tip > 0.002) this.body.quaternion.premultiply(qa.setFromAxisAngle(v1.set(this.lean.z, 0, -this.lean.x).divideScalar(tip), tip))
     if (this.dead) { this.hold.visible = this.deadFor < 0.12; this.root.updateMatrixWorld(true); return }
 
     // Upper body: undo the leg turn, follow the aim, lean and flinch

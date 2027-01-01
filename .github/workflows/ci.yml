@@ -28,3 +28,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:e2e
+      # Shows what every page looked like when a test failed
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: browser-failures, path: node_modules/.cache/playwright, include-hidden-files: true, retention-days: 7 }

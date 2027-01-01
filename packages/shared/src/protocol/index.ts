@@ -46,7 +46,7 @@ export type Phase = 'countdown' | 'live' | 'roundEnd' | 'ended'
 export type RosterRow = [number, string, number, number, number, number, number, number, number, number, number, number]
 /** nid, x, y, z, yaw, pitch, height, lean, vx, vz, flags, weapon index, attachment mask, action, action progress, hp (team-mates only, else -1), skin */
 export type RemoteRow = number[]
-export const RF = { ALIVE: 1, SPRINT: 2, GROUND: 4, LIGHT: 8, ADS: 16, MAGOUT: 32, BUSY: 64 } as const
+export const RF = { ALIVE: 1, SPRINT: 2, GROUND: 4, LIGHT: 8, ADS: 16, MAGOUT: 32, BUSY: 64, SLIDE: 128 } as const
 
 export interface BombState { state: 'none' | 'carried' | 'dropped' | 'planted'; carrier: number; x: number; y: number; z: number; left: number; site: number }
 export interface ModeState { phase: Phase; left: number; score: [number, number]; round: number; attackers: number; bomb: BombState | null }

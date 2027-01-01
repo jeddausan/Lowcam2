@@ -49,7 +49,8 @@ export class Input {
       for (const a in ACTION_BTN) if (k[a as Action] === e.code) this.pulses |= ACTION_BTN[a as Action]!
       if (e.code === k.primary) this.slot = 1
       if (e.code === k.sidearm) this.slot = 2
-      if (e.code === k.crouch && c.toggleCrouch) { this.crouch = !this.crouch; this.prone = false }
+      if (e.code === k.crouch && c.toggleCrouch && this.keys.has(k.sprint) && this.keys.has(k.forward)) this.pulses |= Btn.CROUCH // a slide, then the sprint goes on
+      else if (e.code === k.crouch && c.toggleCrouch) { this.crouch = !this.crouch; this.prone = false }
       if (e.code === k.prone) { this.prone = !this.prone; this.crouch = false }
       if (e.code === k.jump || e.code === k.sprint) { this.crouch = false; this.prone = false }
       if (e.code === k.map) this.mapOpen = !this.mapOpen
@@ -122,7 +123,8 @@ export class Input {
     p.b = (b(7) ? Btn.FIRE : 0) | (b(6) ? Btn.AIM : 0) | (b(2) ? Btn.RELOAD | Btn.USE : 0) | (b(0) ? Btn.JUMP : 0) | (b(10) ? Btn.SPRINT : 0) | (b(4) ? Btn.LEAN_L : 0) | (b(5) ? Btn.LEAN_R : 0) | (b(12) ? Btn.LIGHT : 0) | (b(13) ? Btn.GRENADE : 0)
     const bits = g.buttons.reduce((m, x, i) => m | (x.pressed ? 1 << i : 0), 0), down = bits & ~p.prev
     p.prev = bits
-    if (down & 2) { this.crouch = !this.crouch; this.prone = false }
+    if (down & 2 && p.b & Btn.SPRINT) this.pulses |= Btn.CROUCH
+    else if (down & 2) { this.crouch = !this.crouch; this.prone = false }
     if (down & 8) this.slot = this.slotNow === 1 ? 2 : 1
     if (down & 512) this.onPause?.()
     this.scores = b(8) || this.scores && !!this.keys.size

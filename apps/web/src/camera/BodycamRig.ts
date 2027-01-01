@@ -13,6 +13,7 @@ export class BodycamRig {
   private dip = 0
   private dipV = 0
   private roll = 0
+  private slide = 0
   private h = 1.58
   private stepY = 0
   private lastY = 0
@@ -57,16 +58,19 @@ export class BodycamRig {
     const nz = (f: number, o: number) => Math.sin(time * f + o) * 0.6 + Math.sin(time * f * 2.3 + o * 3) * 0.4
     const breath = (0.0016 + (1 - p.stamina) * 0.006) * b.sway
     const right = p.vx * Math.cos(this.yaw) - p.vz * Math.sin(this.yaw)
+    this.slide += ((p.slide > 0 ? 1 : 0) - this.slide) * Math.min(1, dt * (p.slide > 0 ? 11 : 6))
+    const sl = this.slide * b.sway, rattle = sl * Math.min(1, speed / 6) * 0.004
     const roll = (-right * 0.0055 - p.lean * 0.13 + Math.sin(ph) * 0.007 * amp + wrapAngle(this.yaw - py) / Math.max(dt, 1e-3) * -0.0035 * calm) * b.roll
     this.roll += (clamp(roll, -0.2, 0.2) - this.roll) * Math.min(1, dt * 9)
 
+    this.roll += sl * 0.055 * b.roll * Math.min(1, dt * 9)
     this.position.set(eye.x + Math.cos(this.yaw) * bx, this.h + by + this.dip * 0.16 + this.stepY, eye.z - Math.sin(this.yaw) * bx).add(this.error)
-    this.e.set(this.pitch + Math.sin(ph * 2) * 0.0045 * amp + Math.sin(time * 1.5) * breath * calm + nz(31, 1) * t2 * 0.07 + this.dip * 0.05, this.yaw + Math.sin(ph) * 0.006 * amp + nz(27, 4) * t2 * 0.06, this.roll + nz(23, 7) * t2 * 0.09)
+    this.e.set(this.pitch + Math.sin(ph * 2) * 0.0045 * amp + Math.sin(time * 1.5) * breath * calm + nz(31, 1) * t2 * 0.07 + this.dip * 0.05 + nz(47, 2) * rattle, this.yaw + Math.sin(ph) * 0.006 * amp + nz(27, 4) * t2 * 0.06, this.roll + nz(23, 7) * t2 * 0.09)
     this.quat.setFromEuler(this.e)
     cam.position.copy(this.position)
     cam.rotation.copy(this.e)
     const zoomed = s.graphics.fov * lerp(1, w.adsFov, p.ads * p.ads * (3 - 2 * p.ads))
-    const fov = zoomed + p.sprint * 4 * b.sway
+    const fov = zoomed + (p.sprint * 4 + this.slide * 7) * b.sway
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix() }
     // Screen-space motion of the picture during a 1/50 s exposure
     const f = (0.02 / Math.max(dt, 0.004)) * b.blur * 0.55, vf = (cam.fov * Math.PI) / 180

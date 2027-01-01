@@ -1,6 +1,6 @@
 import { Btn, MOVE } from '../constants'
 import type { Match, MatchPlayer } from '../simulation/match'
-import { Act, activeWeapon, eyePos, type Cmd } from '../simulation/player'
+import { Act, activeWeapon, canSlide, eyePos, type Cmd } from '../simulation/player'
 import { anglesTo, clamp, dist, distXZ, wrapAngle, type Vec3 } from '../utilities/math'
 
 export const BOT_NAMES = ['Kessler', 'Brandt', 'Ilves', 'Okoro', 'Novak', 'Reyes', 'Sato', 'Lindqvist', 'Marek', 'Dunne', 'Varga', 'Petrov', 'Amari', 'Costa', 'Holt', 'Yilmaz']
@@ -210,6 +210,8 @@ export class BotBrain {
         lookPitch = clamp((n.y - ps.y) / Math.max(d, 2), -0.5, 0.5) * 0.7
         const alert = this.state === 'search' || this.state === 'investigate'
         if (this.state === 'cover' || (!alert && d > 4)) cmd.b |= Btn.SPRINT
+        // Slides the last metres into cover
+        if (this.state === 'cover' && this.wp === this.path.length - 1 && d > 2.5 && d < 5 && !(ps.prev & Btn.CROUCH) && canSlide(ps)) cmd.b |= Btn.CROUCH
         if (alert && this.path.length - this.wp <= 1 && d < 7) cmd.b |= Btn.WALK
         m.map.doors.forEach((o, i) => { if (!m.phys.doorOpen[i] && distXZ(o, ps) < 1.5 && Math.abs(o.y - ps.y) < 1.5 && (o.x - ps.x) * wishX + (o.z - ps.z) * wishZ > -0.1) m.toggleDoor(i, true) })
       }

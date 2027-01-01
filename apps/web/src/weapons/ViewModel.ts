@@ -74,6 +74,14 @@ export class ViewModel {
   private kick = new Vector3()
   private kickV = new Vector3()
   private sprintPose = 0
+  private slidePose = 0
+  /** Weight of the weapon: it trails behind every change of speed. Right, up, back. */
+  private readonly vel = new Vector3()
+  private readonly carry = new Vector3()
+  private readonly carryV = new Vector3()
+  private airPose = 0
+  private stanceV = 0
+  private lastH = 0
   private boltT = 9
   private wall = 0
   private readonly free: (() => void)[] = []
@@ -147,11 +155,38 @@ export class ViewModel {
     let rx = this.kick.x * 0.014 * (1 - ads * 0.55), ry = this.kick.y * 0.01 * (1 - ads * 0.6), rz = Math.sin(ph) * 0.02 * amp + this.kick.y * 0.008
     rx += this.wall * 0.7
 
+    // The weapon trails when the body starts, stops, strafes, jumps or lands
+    const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw)
+    const now = tmp.set(p.vx * cy - p.vz * sy, p.grounded ? 0 : p.vy, p.vx * sy + p.vz * cy)
+    this.carryV.addScaledVector(tmp2.copy(now).sub(this.vel).clampLength(0, 5), -0.11)
+    this.vel.copy(now)
+    this.carryV.addScaledVector(this.carry, -130 * c).multiplyScalar(Math.exp(-13 * c))
+    this.carry.addScaledVector(this.carryV, c)
+    const loose = (1 - ads * 0.8) * (0.4 + sway * 0.6)
+    pos.x += this.carry.x * 0.75 * loose; pos.y += this.carry.y * 0.55 * loose; pos.z += this.carry.z * 0.6 * loose
+    rz += this.carry.x * 1.5 * loose; rx -= this.carry.y * 1.1 * loose - this.carry.z * 0.5 * loose
+    this.airPose += ((p.airTime > 0.06 ? clamp(0.5 - p.vy * 0.12, 0, 1) : 0) - this.airPose) * Math.min(1, dt * 8)
+    rx += this.airPose * 0.12 * loose; pos.y += this.airPose * 0.018 * loose
+    // Going down or getting up tips it for a moment
+    const dh = this.lastH ? (p.h - this.lastH) / Math.max(dt, 1e-3) : 0
+    this.lastH = p.h
+    this.stanceV += (clamp(dh, -3.4, 3.4) - this.stanceV) * Math.min(1, dt * 10)
+    rz -= this.stanceV * 0.045 * loose; rx += this.stanceV * 0.022 * loose
+
+    // Slide: weapon turned in and close to the chest, rattling with the ground
+    this.slidePose += ((p.slide > 0 ? 1 : 0) - this.slidePose) * Math.min(1, dt * (p.slide > 0 ? 12 : 7))
+    const sl = this.slidePose * (1 - ads * 0.85)
+    if (sl > 0.001) {
+      const rub = Math.min(1, speed / 6) * sl
+      pos.x -= 0.035 * sl; pos.y += 0.022 * sl + Math.sin(time * 53) * 0.0022 * rub; pos.z += 0.035 * sl
+      rz += 0.42 * sl + Math.sin(time * 41) * 0.008 * rub; ry += 0.1 * sl; rx += 0.05 * sl + Math.sin(time * 47 + 1) * 0.006 * rub
+    }
+
     // Sprint: weapon across the chest
     const sp = this.sprintPose
     if (sp > 0.001) {
       const swing = Math.sin(p.bob * 2)
-      pos.x += (pistol ? -0.02 : -0.06) * sp + swing * 0.022 * sp; pos.y += (pistol ? -0.07 : -0.045) * sp - Math.abs(swing) * 0.022 * sp; pos.z += 0.05 * sp
+      pos.x += (pistol ? -0.02 : -0.06) * sp + swing * 0.022 * sp; pos.y += (pistol ? -0.05 : 0.005) * sp - Math.abs(swing) * 0.022 * sp; pos.z += 0.05 * sp
       rx += (pistol ? 0.85 : -0.42) * sp; ry += (pistol ? 0.1 : 0.95) * sp; rz += (pistol ? 0 : 0.35) * sp + swing * 0.05 * sp
     }
     // Lower and raise while switching
