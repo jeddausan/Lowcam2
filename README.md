@@ -14,6 +14,8 @@ No computer is needed. Open the game's web page on each phone; after the first v
 - **Together, from anywhere:** one player chooses *Multiplayer → Host on this phone → Open lobby* and shares the
   six-character match code, its QR code or the link. The others enter the code and press *Join*, from any Wi-Fi or
   mobile data. Up to 8 players.
+- **Together, with anybody:** *Multiplayer → Quick match* lists public matches and joins without a code. A match is
+  private unless its host switches on *Public match*.
 - **Together, without internet:** on the same Wi-Fi or one phone's hotspot, *Add without internet* in the lobby and
   *Join without internet* on the other phone connect the two by scanning a code on each screen.
 

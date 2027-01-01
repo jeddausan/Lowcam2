@@ -13,7 +13,7 @@ export const Clock = () => {
 }
 const ITEMS: [string, string, () => void][] = [
   ['Play', 'Against bots on this device', () => go('play')],
-  ['Multiplayer', 'With friends, by match code', () => go('multiplayer')],
+  ['Multiplayer', 'Quick match, or friends by code', () => go('multiplayer')],
   ['Training', 'Shooting range', () => void startTraining()],
   ['Loadout', 'Weapons and finishes', () => go('loadout')],
   ['Settings', '', () => go('settings')],

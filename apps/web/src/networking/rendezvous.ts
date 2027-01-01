@@ -30,7 +30,8 @@ export const readNote = (v: unknown): Note | null => {
 }
 
 const OPEN_MS = 7000, BEAT_MS = 25_000
-export class Rendezvous {
+/** One Realtime channel. `read` checks every message before anything else sees it. */
+export class Rendezvous<N> {
   private ws: WebSocket | null = null
   private ref = 0
   private beat = 0
@@ -39,10 +40,10 @@ export class Rendezvous {
   private closed = false
   private readonly topic: string
 
-  private constructor(code: string, private readonly onNote: (n: Note) => void, private readonly keep: boolean) { this.topic = `realtime:lowcam-${code}` }
+  private constructor(name: string, private readonly read: (v: unknown) => N | null, private readonly onNote: (n: N) => void, private readonly keep: boolean) { this.topic = `realtime:lowcam-${name}` }
   /** `keep` reconnects for as long as the match is open. */
-  static async open(code: string, onNote: (n: Note) => void, keep = false) {
-    const r = new Rendezvous(code, onNote, keep)
+  static async open<N>(name: string, read: (v: unknown) => N | null, onNote: (n: N) => void, keep = false) {
+    const r = new Rendezvous(name, read, onNote, keep)
     try { await r.connect(); return r } catch (e) { r.close(); throw e }
   }
   private connect() {
@@ -57,7 +58,7 @@ export class Rendezvous {
         if (m.topic !== this.topic) return
         if (m.event === 'phx_reply' && m.payload?.status === 'ok') { clearTimeout(late); this.wait = 1000; ok() }
         else if (m.event === 'phx_reply' || m.event === 'phx_error' || m.event === 'phx_close') { fail(); ws.close() }
-        else if (m.event === 'broadcast') { const n = readNote(m.payload?.payload); if (n) this.onNote(n) }
+        else if (m.event === 'broadcast') { const n = this.read(m.payload?.payload); if (n) this.onNote(n) }
       }
       ws.onclose = () => {
         fail()
@@ -71,6 +72,6 @@ export class Rendezvous {
     })
   }
   private push(event: string, payload: unknown) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ topic: this.topic, event, payload, ref: String(++this.ref), join_ref: '1' })) }
-  send(n: Note) { this.push('broadcast', { type: 'broadcast', event: 'note', payload: n }) }
+  send(n: N) { this.push('broadcast', { type: 'broadcast', event: 'note', payload: n }) }
   close() { this.closed = true; clearInterval(this.beat); clearTimeout(this.retry); this.ws?.close() }
 }

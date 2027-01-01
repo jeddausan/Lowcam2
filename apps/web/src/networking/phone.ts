@@ -1,7 +1,8 @@
 import { initNav, initPhysics, JoinSchema, MatchHost, PROTOCOL_VERSION, RateLimit, type Loadout, type MatchSettings, type Peer } from '@lowcam/shared'
 import { Store } from '../core/store'
 import { BaseLink } from './link'
-import { newCode, Rendezvous, type Note, type Refusal } from './rendezvous'
+import { Advert } from './directory'
+import { newCode, readNote, Rendezvous, type Note, type Refusal } from './rendezvous'
 import { NetRoom } from './session'
 import { decodeSignal, encodeSignal, readSdp, writeSdp, type Signal } from './signal'
 
@@ -54,7 +55,9 @@ export class PhoneHost {
   private closed = false
   private readonly seats = new Map<string, Seat>()
   private readonly timer: number
-  private meeting: Rendezvous | null = null
+  private meeting: Rendezvous<Note> | null = null
+  /** Present while the match is public. */
+  private advert: Advert | null = null
   /** Offers made to guests who asked with the match code, so that a repeated question gets the same answer. */
   private readonly asked = new Map<string, Promise<string>>()
   private readonly asks = new RateLimit(3, 10)
@@ -71,15 +74,26 @@ export class PhoneHost {
     await initNav()
     const code = newCode()
     let h: PhoneHost | null = null
-    const meeting = await Rendezvous.open(code, (n) => { void h?.note(n) }, true).catch(() => null)
+    const meeting = await Rendezvous.open(code, readNote, (n) => { void h?.note(n) }, true).catch(() => null)
     h = new PhoneHost(settings, meeting ? code : '')
     h.meeting = meeting
     const link = new LoopLink(h)
     const room = new NetRoom(link, h)
+    // Every change of players, settings or state passes here
+    room.lobby.subscribe(() => h.list())
     h.lobby.join({ id: link.id, send: (t, d) => queueMicrotask(() => link.receive(t, d)), kick: () => {} }, { v: PROTOCOL_VERSION, ...who })
     return room
   }
 
+  /** Puts the match on the public list, keeps the entry current, or takes it off again. */
+  private list() {
+    const want = this.lobby.settings.open && !!this.code && !this.closed
+    if (want && this.advert) this.advert.tell()
+    else if (want) {
+      this.advert = new Advert(() => { const l = this.lobby, s = l.settings; return { code: this.code, host: l.hostName, mode: s.mode, map: s.map, players: Math.max(1, l.size), bots: s.bots, max: s.maxPlayers, playing: !!l.match } })
+      this.advert.retry = () => { this.advert = null; this.list() }
+    } else { this.advert?.close(); this.advert = null }
+  }
   private async note(n: Note) {
     if (this.closed || !this.meeting) return
     if (n.t === 'answer') { if (this.asked.has(n.from)) await this.accept(n.s, true).catch(() => {}); return }
@@ -201,6 +215,7 @@ export class PhoneHost {
     if (this.closed) return
     this.closed = true
     clearInterval(this.timer)
+    this.advert?.close()
     this.meeting?.close()
     for (const s of this.seats.values()) clearTimeout(s.away)
     for (const { ch } of this.live.values()) if (ch.readyState === 'open') ch.send('["bye","The host closed the match."]')
@@ -312,7 +327,7 @@ const dial = async (code: string): Promise<Conn> => {
   let resend: ReturnType<typeof setInterval> | undefined, heard: (offer: string) => void = () => {}, refuse: (e: Error) => void = () => {}
   const offer = new Promise<string>((ok, no) => { heard = ok; refuse = no })
   offer.catch(() => {})
-  const meeting = await Rendezvous.open(code, (n) => {
+  const meeting = await Rendezvous.open(code, readNote, (n) => {
     if (n.t === 'offer' && n.to === me) heard(n.s)
     if (n.t === 'no' && n.to === me) refuse(n.why === 'version' ? new Refused(REFUSED.version) : new Error(REFUSED[n.why]))
   })
@@ -341,9 +356,10 @@ const saved = (): Saved | null => {
   } catch { return null }
 }
 const save = (s: Saved | null) => { try { if (s) localStorage.setItem(SEAT, JSON.stringify(s)); else localStorage.removeItem(SEAT) } catch { /* private mode */ } }
-/** Code of a match this device was thrown out of a moment ago. */
-export const lastSeat = () => saved()?.code ?? ''
 const inUse = async (key: string) => !!(await navigator.locks?.query().catch(() => null))?.held?.some((l) => l.name === SEAT + key)
+
+/** Code of a match this device was thrown out of a moment ago. Empty while another tab is still playing it. */
+export const lastSeat = async () => { const s = saved(); return s && !(await inUse(s.key)) ? s.code : '' }
 
 /** Joins from anywhere with the match code. */
 export const joinWithCode = async (code: string, who: Who): Promise<NetRoom> => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readListing, sortMatches, type OpenMatch } from '../../apps/web/src/networking/directory'
 import { isCode, newCode, readNote } from '../../apps/web/src/networking/rendezvous'
 import { decodeSignal, encodeSignal, readSdp, writeSdp, type Signal } from '../../apps/web/src/networking/signal'
 
@@ -28,6 +29,16 @@ describe('pairing codes', () => {
     const id = '0123456789abcdef'
     expect(readNote({ t: 'hi', from: id, v: 2, extra: 1 })).toEqual({ t: 'hi', from: id, v: 2 })
     for (const n of [null, 'hi', {}, { t: 'hi', from: 'x', v: 2 }, { t: 'hi', from: id }, { t: 'offer', to: id }, { t: 'offer', to: id, s: 'x'.repeat(1501) }, { t: 'no', to: id, why: '<b>' }, { t: 'kick', to: id }]) expect(readNote(n)).toBeNull()
+  })
+  it('entries of the public list are checked and cleaned', () => {
+    const m: OpenMatch = { code: 'ABC234', host: 'Kestrel 7', mode: 'tdm', map: 'industrial', players: 2, bots: 4, max: 8, playing: false }
+    const open = (x: object) => readListing({ t: 'open', v: 2, m: { ...m, ...x } })
+    expect(open({})).toEqual({ t: 'open', v: 2, m })
+    expect(open({ host: '<b>Hi</b>' + 'x'.repeat(40), extra: 1 })).toMatchObject({ m: { host: 'bHib' + 'x'.repeat(12) } })
+    for (const bad of [{ code: 'abc' }, { host: '<>' }, { host: 5 }, { mode: 'training' }, { map: 'range' }, { map: '__proto__' }, { players: 9 }, { players: 0 }, { players: 1.5 }, { max: 99 }, { bots: -1 }, { playing: 'yes' }]) expect(open(bad), JSON.stringify(bad)).toBeNull()
+    for (const bad of [null, 'who', {}, { t: 'gone', code: 'x' }, { t: 'open', v: 2 }, { t: 'open', m }]) expect(readListing(bad)).toBeNull()
+    const list = [{ ...m, code: 'A', players: 8 }, { ...m, code: 'B', players: 1 }, { ...m, code: 'C', players: 5, playing: true }, { ...m, code: 'D', players: 5 }]
+    expect(sortMatches(list).map((x) => x.code)).toEqual(['D', 'C', 'B', 'A'])
   })
   it('refuse anything malformed, public or trying to inject lines', () => {
     const ok = [1, s.ufrag, s.pwd, s.fp, s.hosts, s.to]
